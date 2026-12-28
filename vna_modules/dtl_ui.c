@@ -750,7 +750,11 @@ static uint8_t l_cal_check(uint8_t step) {
   return 0;
 }
 
+#ifdef HAMSPOT_VNA
+__attribute__((used,noipa)) void l_render(void);
+#else
 static void l_render(void);
+#endif
 
 static void l_cal_begin(uint8_t r) {
   L.cal_range = r;
@@ -1542,7 +1546,10 @@ static void l_keypad_screen(void) {
 #include "hamspot_landscape.c"
 #endif
 
-static void l_render(void) {
+#ifndef HAMSPOT_VNA
+static
+#endif
+void l_render(void) {
   l_live = !L.dirty;                     // only a sweep or a value change: no clear, no flash
   L.dirty = L.live = false;
 #ifdef HAMSPOT_VNA

@@ -64,10 +64,63 @@ typedef struct {
   config_t base;
   uint32_t magic, mask;
 } hs_saved_config_t;
+#if !defined(NANOVNA_F303)
+#define HS_S21_MAGIC 0x48533231u
+typedef struct {
+  uint32_t magic;
+  freq_t lo, hi;
+  uint32_t mode;
+  float terms[2][SWEEP_POINTS_MAX][2];
+  uint32_t crc;
+} hs_s21_t;
+typedef struct { hs_saved_config_t cfg; hs_s21_t s21; } hs_config_page_t;
+_Static_assert(sizeof(hs_config_page_t) <= SAVE_CONFIG_SIZE, "S21 fits config page");
+_Static_assert(sizeof(hs_config_page_t) <= sizeof spi_buffer, "S21 uses display scratch");
+static const hs_config_page_t *const hs_flash = (const hs_config_page_t*)SAVE_CONFIG_ADDR;
+static uint32_t hs_s21_mode(void) {
+  return ((uint32_t)config._band_mode << 8) | current_props._power;
+}
+static int hs_config_write(bool store_s21) {
+  lcd_bulk_finish();
+  hs_config_page_t *p = (hs_config_page_t*)spi_buffer;
+  // Read all old S21 bytes before the erase. Keep the stock config and
+  // favorite record format at the front of the page.
+  memcpy(&p->s21, &hs_flash->s21, sizeof p->s21);
+  config.magic = CONFIG_MAGIC;
+  config.checksum = checksum(&config, sizeof config - sizeof config.checksum);
+  p->cfg = (hs_saved_config_t){config, HS_FAV_MAGIC, (uint32_t)hs_favs | ((uint32_t)(uint16_t)~hs_favs << 16)};
+  if (store_s21) {
+    p->s21.magic = HS_S21_MAGIC; p->s21.lo = cal_frequency0; p->s21.hi = cal_frequency1;
+    p->s21.mode = hs_s21_mode();
+    memcpy(p->s21.terms, cal_data[ETERM_ET], sizeof p->s21.terms);
+    p->s21.crc = checksum(&p->s21, sizeof p->s21 - sizeof p->s21.crc);
+  }
+  flash_program_half_word_buffer((uint16_t*)SAVE_CONFIG_ADDR, (uint16_t*)p, sizeof *p);
+  return memcmp(hs_flash, p, sizeof *p) != 0;
+}
+bool hs_s21_save(void) { return hs_config_write(true) == 0; }
+bool hs_s21_recall(freq_t lo, freq_t hi) {
+  const hs_s21_t *p = &hs_flash->s21;
+  if (p->magic != HS_S21_MAGIC || p->mode != hs_s21_mode() ||
+      p->lo < FREQUENCY_MIN || p->hi > FREQUENCY_MAX || p->lo >= p->hi ||
+      (lo && (lo < p->lo || hi > p->hi)) ||
+      p->crc != checksum(p, sizeof *p - sizeof p->crc)) return false;
+  cal_frequency0 = p->lo; cal_frequency1 = p->hi;
+  cal_sweep_points = SWEEP_POINTS_MAX; cal_power = current_props._power;
+  memcpy(cal_data[ETERM_ET], p->terms, sizeof p->terms);
+  // Recalled S21 coefficients are already corrected; no second cal_done().
+  cal_status = CALSTAT_APPLY | CALSTAT_ET | CALSTAT_ISOLN;
+  lastsaveid = NO_SAVE_SLOT;
+  return true;
+}
+#endif
 _Static_assert(sizeof(hs_saved_config_t) <= SAVE_CONFIG_SIZE, "HamSpot settings fit config page");
 #endif
 
 int config_save(void) {
+#if defined(HAMSPOT_VNA) && !defined(NANOVNA_F303)
+  return hs_config_write(false);
+#else
   // Apply magic word and calculate checksum
   config.magic = CONFIG_MAGIC;
   config.checksum = checksum(&config, sizeof config - sizeof config.checksum);
@@ -81,6 +134,7 @@ int config_save(void) {
   flash_program_half_word_buffer((uint16_t*)SAVE_CONFIG_ADDR, (uint16_t*)&config, sizeof(config_t));
 #endif
   return 0;
+#endif
 }
 
 int config_recall(void) {
@@ -120,6 +174,9 @@ int caldata_save(uint32_t id) {
 
 // DipStick: read a slot back after saving. False if flash does not hold what was
 // written (on H4s whose chip reports 128 KB, the upper flash is not guaranteed)
+#ifdef HAMSPOT_VNA
+__attribute__((used,noipa))
+#endif
 bool caldata_verify(uint32_t id) {
   if (id >= SAVEAREA_MAX)
     return false;

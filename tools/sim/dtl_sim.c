@@ -196,6 +196,21 @@ static int sim_vbat = 3950;
 static int adc_vbat_read(void) { return sim_vbat; }
 #ifdef HAMSPOT_VNA
 uint16_t hs_favs = 0x2828, sim_fav_saved = 0x2828;
+static freq_t sim_s21_lo, sim_s21_hi;
+static float sim_saved_terms[2][SWEEP_POINTS_MAX][2];
+bool hs_s21_save(void) {
+  sim_s21_lo = cal_frequency0; sim_s21_hi = cal_frequency1;
+  memcpy(sim_saved_terms, cal_data[CAL_THRU], sizeof sim_saved_terms);
+  config_saves++;
+  return true;
+}
+bool hs_s21_recall(freq_t lo, freq_t hi) {
+  if (!sim_s21_lo || (lo && (lo < sim_s21_lo || hi > sim_s21_hi))) return false;
+  cal_frequency0 = sim_s21_lo; cal_frequency1 = sim_s21_hi; cal_sweep_points = SWEEP_POINTS_MAX;
+  memcpy(cal_data[CAL_THRU], sim_saved_terms, sizeof sim_saved_terms);
+  cal_status = CALSTAT_APPLY | CALSTAT_ET | CALSTAT_ISOLN;
+  return true;
+}
 #endif
 static int config_save(void) {
   config_saves++;
@@ -724,10 +739,17 @@ int main(int argc, char **argv) {
   screen("filter_setup");
   sim_s21 = 0; keyl("ISOLATE"); expect("isolation step", hs_filter.stage == 1);
   keyl("THRU"); expect("weak through rejected", hs_filter.stage == 1 && hs_filter.error);
-  sim_s21 = 1; keyl("THRU"); expect("through calibration accepted", hs_filter.stage == 2 && hs_filter_valid());
+  sim_s21 = 1; keyl("THRU"); expect("through calibration accepted", hs_filter.stage == 2 && hs_filter.saved && hs_filter_valid());
   sim_s21 = 0.5f; keyl("MEASURE"); expect("filter shows S21 dB", hs_filter.stage == 3 && L.have && fabsf(hs_filter_db(0) + 6.0206f) < .01f);
   screen("filter_result"); keyl("BACK");
-  expect("filter restores previous sweep without flash write", L.view == LV_ADVANCED && frequency0 == filt_oldlo && frequency1 == filt_oldhi && config_saves == filt_saves && l_cal_ok());
+  expect("filter restores previous sweep and saves once", L.view == LV_ADVANCED && frequency0 == filt_oldlo && frequency1 == filt_oldhi && config_saves == filt_saves + 1 && l_cal_ok());
+  config_save(); memset(cal_data, 0, sizeof cal_data); cal_status = 0;
+  tap(240, 219); expect("saved filter calibration recalled", hs_filter.stage == 2 && hs_filter.saved && hs_filter_valid());
+  hs_filter_range(sim_s21_lo + 1000, sim_s21_hi - 1000);
+  expect("filter subset uses saved calibration", hs_filter.stage == 2 && hs_filter_valid());
+  hs_filter_range(sim_s21_lo - 1000, sim_s21_hi);
+  expect("out-of-range filter needs calibration", hs_filter.stage == 0 && !hs_filter.saved);
+  keyl("BACK");
   tap(80, 219); expect("advanced returns home", L.view == LV_MENU);
   l_go(LV_MENU, LM_CHECK); tap(52, 155); expect("favorites icon opens", L.view == LV_FAV);
   screen("favorites");

@@ -670,19 +670,31 @@ static void hs_chart(void) {
   l_keys("BACK", "BAND-", "BAND+", "BANDS");
 }
 
-// S21 session: reuse native calibration/sweep buffers. Never save into S11 slots.
+// S21: separate persistent profile, never use S11 slots.
+#ifndef NANOVNA_F303
+extern bool hs_s21_save(void);
+extern bool hs_s21_recall(freq_t lo, freq_t hi);
+#endif
 static struct {
   freq_t lo, hi, oldlo, oldhi;
   uint16_t points;
   int8_t slot;
   uint8_t stage;
-  bool error;
+  bool error, saved;
   float offset;
 } hs_filter;
 static void hs_filter_range(freq_t lo, freq_t hi) {
-  hs_filter.lo = lo; hs_filter.hi = hi;
-  hs_filter.stage = 0; hs_filter.error = false;
+  hs_filter.error = hs_filter.saved = false;
   cal_status = 0; L.have = false;
+#ifndef NANOVNA_F303
+  hs_filter.saved = hs_s21_recall(lo, hi);
+#endif
+  if (!lo) {
+    lo = hs_filter.saved ? cal_frequency0 : dt_band >= 0 ? dt_band_lo(dt_band) : 1000000;
+    hi = hs_filter.saved ? cal_frequency1 : dt_band >= 0 ? dt_band_hi(dt_band) : 30000000;
+  }
+  hs_filter.lo = lo; hs_filter.hi = hi;
+  hs_filter.stage = hs_filter.saved ? 2 : 0;
   set_sweep_points(SWEEP_POINTS_MAX);
   set_sweep_frequency(ST_START, lo); set_sweep_frequency(ST_STOP, hi);
   set_trace_type(0, TRC_LOGMAG, 1);
@@ -694,9 +706,7 @@ static void hs_filter_open(void) {
   hs_filter.oldlo = frequency0; hs_filter.oldhi = frequency1;
   hs_filter.points = sweep_points; hs_filter.offset = s21_offset;
   hs_filter.slot = l_cal_ok() ? dt_cal_slot_for(frequency0, frequency1) : -1;
-  freq_t lo = dt_band >= 0 ? dt_band_lo(dt_band) : 1000000;
-  freq_t hi = dt_band >= 0 ? dt_band_hi(dt_band) : 30000000;
-  hs_filter_range(lo, hi);
+  hs_filter_range(0, 0);
 }
 static void hs_filter_leave(void) {
   cal_status = 0;
@@ -712,7 +722,7 @@ static bool hs_filter_valid(void) {
     frequency0 == hs_filter.lo && frequency1 == hs_filter.hi && sweep_points == SWEEP_POINTS_MAX;
 }
 static void hs_filter_action(void) {
-  if (hs_filter.stage == 3) { hs_filter_range(hs_filter.lo, hs_filter.hi); return; }
+  if (hs_filter.stage == 3) { hs_filter.stage = 0; hs_filter.saved = false; cal_status = 0; L.have = false; L.dirty = true; return; }
   l_busy();
   if (hs_filter.stage == 0) {
     cal_status = 0;
@@ -726,6 +736,9 @@ static void hs_filter_action(void) {
       if (!(r*r + x*x > 1e-8f)) { hs_filter.error = true; L.dirty = true; return; }
     }
     cal_done(); hs_filter.stage = 2; hs_filter.error = false;
+#ifndef NANOVNA_F303
+    hs_filter.saved = hs_s21_save();
+#endif
   } else if (hs_filter_valid()) {
     hs_filter.stage = 3; L.marker = sweep_points / 2; L.have = false;
     dt_sweep_now(hs_filter.lo, hs_filter.hi, SWEEP_POINTS_MAX);
@@ -745,11 +758,11 @@ static void hs_filter_screen(void) {
     plot_printf(b, sizeof b, "%.3f - %.3f MHz", ARG_F((float)hs_filter.lo / 1e6f), ARG_F((float)hs_filter.hi / 1e6f));
     l_text(160, 26, 1, 2, C_ACCENT, C_BG, b);
     l_text(160, 58, 1, 2, hs_filter.stage == 2 ? C_GOOD : C_WARN, C_BG,
-      hs_filter.stage == 2 ? "CAL OK - RAM ONLY" : "S21 CAL NEEDED");
+      hs_filter.stage == 2 ? (hs_filter.saved ? "CAL SAVED" : "CAL ACTIVE") : "S21 CAL NEEDED");
     l_lines(8, 90, 2, C_TEXT, 25, hs_filter.stage == 0 ? "1. Disconnect ports" :
       hs_filter.stage == 1 ? "2. Connect thru cable" : "3. Connect filter");
     l_text(8, 155, 0, 1, hs_filter.error ? C_BAD : C_MUTED, C_BG,
-      hs_filter.error ? "Weak thru; check cable." : "Antenna cal unchanged.");
+      hs_filter.error ? "Weak thru; check cable." : hs_filter.stage == 2 && !hs_filter.saved ? "Not saved; RAM only." : "Antenna cal unchanged.");
     l_keys("BACK", "RANGE", NULL, hs_filter.stage == 0 ? "ISOLATE" : hs_filter.stage == 1 ? "THRU" : "MEASURE");
     return;
   }
@@ -757,7 +770,7 @@ static void hs_filter_screen(void) {
   if (L.marker < 0) L.marker = 0;
   if (L.marker >= n) L.marker = n - 1;
   bool have = L.have && hs_filter_valid();
-  l_text(8, 22, 0, 1, C_GOOD, C_BG, "CAL OK (RAM)");
+  l_text(8, 22, 0, 1, C_GOOD, C_BG, hs_filter.saved ? "CAL SAVED" : "CAL ACTIVE");
   if (have) {
     plot_printf(b, sizeof b, "%.2f dB", ARG_F(hs_filter_db(L.marker)));
     l_text(312, 22, 2, 2, C_TEXT, C_BG, b);

@@ -20,7 +20,7 @@ ifeq ($(USE_OPT),)
 # calibration slot 0 (a seller's factory calibration): flashing erases every page the image
 # touches, so a bigger image erases that calibration before DipStick can import it. The
 # linker script stops the build if it grows past that.
-USE_OPT = -Os -ggdb -fomit-frame-pointer --specs=nano.specs -fstack-usage -std=c11
+USE_OPT = $(if $(filter 1,$(HAMSPOT)),-Oz,-Os) -ggdb -fomit-frame-pointer --specs=nano.specs -fstack-usage -std=c11
 #USE_OPT+=-fstack-protector-strong
 endif
 # additional options, use math optimisations
@@ -52,7 +52,7 @@ endif
 
 # Enable this if you want link time optimizations (LTO)
 ifeq ($(USE_LTO),)
-  USE_LTO = no
+  USE_LTO = $(if $(filter 1,$(HAMSPOT)),yes,no)
 endif
 
 # If enabled, this option allows to compile the application in THUMB mode.
@@ -306,7 +306,7 @@ include $(RULESPATH)/rules.mk
 # These files stay at -O2 (signal processing, fast maths); the rest is -Os.
 # (lcd.c at -O2 costs 1.6 KB for DMA set-up code: not worth it)
 DT_HOT_SRC = dsp vna_math
-$(addprefix $(OBJDIR)/,$(addsuffix .o,$(DT_HOT_SRC))): OPT := $(subst -Os,-O2,$(OPT))
+$(addprefix $(OBJDIR)/,$(addsuffix .o,$(DT_HOT_SRC))): OPT := $(subst -Oz,-O2,$(subst -Os,-O2,$(OPT)))
 
 flash: build/$(PROJECT).bin
 	dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D build/$(PROJECT).bin
