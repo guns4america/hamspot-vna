@@ -4,7 +4,7 @@
 
 HamSpot VNA is an independent, free and open-source derivative of **DipStick Lite** by Dude Tested and Friends, based on NanoVNA-D and the original NanoVNA. It is designed to make checking and tuning antennas in the field quicker and easier, with large SWR readings, a two-page touch launcher, saved calibration status and commonly used amateur radio bands close at hand.
 
-**[Download the latest stable Smith edition](https://github.com/guns4america/hamspot-vna/releases/latest)** · [All releases](https://github.com/guns4america/hamspot-vna/releases) · [Report a problem](https://github.com/guns4america/hamspot-vna/issues) · [Credits and licenses](NOTICE.md)
+**[Download the latest stable Smith edition](https://github.com/guns4america/hamspot-vna/releases/latest)** · [All releases](https://github.com/guns4america/hamspot-vna/releases) · [Report a problem](https://github.com/guns4america/hamspot-vna/issues) · [Credits and licenses](NOTICE.md) · [Changelog](CHANGELOG-HamSpot.md)
 
 ## Hardware compatibility
 
@@ -106,7 +106,7 @@ Near 0 dB indicates low insertion loss; −6 dB is approximately 6 dB loss. The 
 
 ## Download, backup, install and recovery
 
-The current stable version is **0.7.1 Smith**, tested by the project owner on real hardware. All firmware versions and SHA-256 checksums are available on the [releases page](https://github.com/guns4america/hamspot-vna/releases). No GitHub account is needed to download the binaries.
+The current stable version is **0.7.5 Smith**, tested by the project owner on real hardware. This release restores USB recognition and measurement communication with HamSpot on Android. All firmware versions and SHA-256 checksums are available on the [releases page](https://github.com/guns4america/hamspot-vna/releases). No GitHub account is needed to download the binaries.
 
 **Important:** install only on a compatible 2.8-inch STM32F072 NanoVNA-H with verified 128 KiB flash. Charge the battery, use a reliable USB data cable and back up the whole original image, including settings and calibrations. Never flash an H4 or other model's file, erase the whole chip, or change option bytes. Keep the backup somewhere safe.
 
@@ -125,7 +125,7 @@ The current stable version is **0.7.1 Smith**, tested by the project owner on re
 5. Flash the current binary, replacing the filename if installing another release:
 
    ```sh
-   dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D HamSpot-VNA-0.7.1-Smith.bin
+   dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D HamSpot-VNA-0.7.5-Smith.bin
    ```
 
 6. Wait for programming to finish. Power cycle, check the generator and screen settings, verify calibration status and test with known standards before using the instrument.
@@ -136,7 +136,7 @@ If the firmware does not start, use the board-specific DFU recovery method and r
 
 ## HamSpot Android integration
 
-HamSpot VNA retains the NanoVNA USB serial command interface for compatible host programs. HamSpot for Android supports connecting to compatible NanoVNA hardware over USB OTG for VNA measurements, charts and firmware programming on supported devices. The firmware remains usable independently of the Android app; app-specific features depend on the installed app version and USB compatibility.
+HamSpot VNA retains the NanoVNA USB serial command interface for compatible host programs. In v0.7.5, the project owner confirmed Android USB CDC recognition (0483:5740), a 101-point S11 read, continuous sweeping and disconnect/reconnect on a Pixel. The release also includes the relevant DipStick Lite 0.19 test 1 USB and startup stability fixes. HamSpot for Android supports connecting to compatible NanoVNA hardware over USB OTG for VNA measurements, charts and firmware programming on supported devices. The firmware remains usable independently of the Android app; app-specific features depend on the installed app version and USB compatibility.
 
 The aim is to keep frequently used measurements on the instrument and use the larger phone display for advanced analysis. Automatic filter cutoff and 3 dB bandwidth calculation are not implemented in this firmware release.
 
@@ -144,19 +144,19 @@ The aim is to keep frequently used measurements on the instrument and use the la
 
 Source for every released binary is available at its Git tag. The release binaries are built locally on a development PC; GitHub Actions are not required for building or publishing HamSpot VNA.
 
-Install GNU Make, the ARM GNU embedded toolchain (`arm-none-eabi-gcc`; release 0.7.1 used GCC 16.2.0 with newlib-nano), and the usual shell/build utilities. On Windows the project uses MSYS2 UCRT64.
+Install GNU Make, the ARM GNU embedded toolchain (`arm-none-eabi-gcc`; release 0.7.5 used GCC 16.2.0 with newlib-nano), and the usual shell/build utilities. On Windows the project uses MSYS2 UCRT64.
 
 ```sh
 git clone https://github.com/guns4america/hamspot-vna.git
 cd hamspot-vna
-git checkout v0.7.1
+git checkout v0.7.5
 make -j4 TARGET=F072 SMITH=1 HAMSPOT=1 USE_LTO=yes \
-  VERSION=hamspot-vna-0.7.1-preview BUILDDIR=build_hamspot_smith
+  VERSION=hamspot-vna-0.7.5-usb-preview BUILDDIR=build_hamspot_smith
 ```
 
-The output is `build_hamspot_smith/H.bin`. The exact tested stable binary retains the internal `0.7.1-preview` version string; no binary was rebuilt when it was promoted. Build time is embedded, so a later build is not necessarily byte-identical even with the same source and toolchain.
+The output is `build_hamspot_smith/H.bin`. The exact tested stable binary retains the internal `0.7.5-usb-preview` version string; no binary was rebuilt when it was promoted. Build time is embedded, so a later build is not necessarily byte-identical even with the same source and toolchain.
 
-The F072 memory allocation uses 98,304 program bytes; v0.7.1 is 96,920 bytes, leaving 1,384 bytes. Link-time and size optimization are enabled for HamSpot builds. Do not expand the linker flash region into the settings/calibration storage.
+The F072 memory allocation uses 98,304 program bytes; v0.7.5 is 97,956 bytes, leaving 348 bytes. Link-time and size optimization are enabled for HamSpot builds except for the four USB/CDC translation units, which use upstream `-Os` with LTO disabled. This verified setting is the default for F072 HamSpot builds (`USB_NATIVE=1`). Do not expand the linker flash region into the settings/calibration storage.
 
 ### Simulator
 

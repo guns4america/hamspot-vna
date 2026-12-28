@@ -23,6 +23,9 @@ The HamSpot VNA project (https://github.com/guns4america/hamspot-vna) modifies t
 | v0.6.1 (tag `v0.6.1`) | Two launcher pages, all-band/favorite scanning, persistent favorites, direct dual-band 2m/70cm scanning, improved labels and calibration status |
 | v0.7 (tag `v0.7`) | Direct SWR span control, wider sweeping/Find Dip controls retained, S21 filter transmission measurement and guided session calibration |
 | v0.7.1 (tag `v0.7.1`) | Separate persistent S21 calibration profile in the settings page; flash-usage optimization and preservation of firmware symbol contracts |
+| v0.7.5 (tag `v0.7.5`) | Restored Android USB enumeration and measurement communication by compiling the USB/CDC stack without LTO; incorporated relevant DipStick Lite 0.19 test 1 stability fixes |
+
+The v0.7.5 upstream USB shell and startup hardening changes were contributed by **RaveOfTheWaves** (upstream commits [d20f70c](https://github.com/HamRadioDude/NanoVNA-DipStick/commit/d20f70c275a16aa324f289427987d6455a4453eb) and [c1fc925](https://github.com/HamRadioDude/NanoVNA-DipStick/commit/c1fc92588e8559b6f877d8aac615189ad3ee8acc)); thanks to Dude Tested, Friends and the reporters of issues #198 and #268. HamSpot independently diagnosed the compiler-related enumeration regression and validated the USB build setting.
 
 The complete change history and corresponding source are in Git and in the individual release tags. HamSpot-specific modifications are distributed under the same GNU GPL terms as the upstream firmware. Original authorship and copyright notices in source files remain in place.
 

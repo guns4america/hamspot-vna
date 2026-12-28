@@ -322,3 +322,12 @@ else
 endif
 	@ls -l TAGS
 
+
+# The tested HamSpot F072 USB stack must use upstream per-file optimization.
+# Keeping LTO off these four translation units prevents USB enumeration freezes.
+ifeq ($(USB_NATIVE),)
+ USB_NATIVE = $(if $(and $(filter F072,$(TARGET)),$(filter 1,$(HAMSPOT))),1,0)
+endif
+ifeq ($(USB_NATIVE),1)
+$(addprefix $(OBJDIR)/,$(addsuffix .o,usbcfg hal_usb hal_usb_lld hal_serial_usb)): OPT := $(subst -Oz,-Os,$(filter-out -flto,$(OPT))) -fno-lto
+endif

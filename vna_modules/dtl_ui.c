@@ -2202,4 +2202,5 @@ void dt_ui_start(void) {
     if (!(L_CFG_BAND & L_BAND_PWR_MENU)) l_go(LV_CHECK, 0);
 #endif
   }
+  l_render();                                    // Draw before first sweep (upstream issue #268).
 }
