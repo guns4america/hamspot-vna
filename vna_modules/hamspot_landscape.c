@@ -14,7 +14,7 @@
 #define HS_GRID_Y 20
 
 // Compact original 20x20 one-bit launcher icons, drawn directly to the LCD.
-static const uint32_t hs_icons[7][20] = {
+static const uint32_t hs_icons[12][20] = {
   {0x00000,0x00000,0x00000,0x03800,0x03800,0x06c00,0x06c00,0x0cc00,0x0cc00,0x18600,0x7867e,0x7867e,0x003c0,0x003c0,0x00380,0x00380,0x00380,0x00380,0x00000,0x00000},
   {0x00000,0x00000,0x00018,0x0003c,0x0003c,0x0003c,0x0003c,0x0063c,0x00f3c,0x00f3c,0x00f3c,0x00f3c,0x18f3c,0x3cf3c,0x3cf3c,0x3cf3c,0x3cf3c,0x3cf3c,0x18618,0x00000},
   {0x00000,0x00000,0x08208,0x08208,0x1c208,0x3e208,0x3e21c,0x3e23e,0x1c23e,0x0823e,0x0821c,0x08708,0x08f88,0x08f88,0x08f88,0x08708,0x08208,0x08208,0x08208,0x00000},
@@ -22,6 +22,11 @@ static const uint32_t hs_icons[7][20] = {
   {0x00000,0x03f80,0x07fe0,0x0e070,0x1e038,0x3901c,0x311fc,0x60a0e,0x60407,0x60b06,0x7fffe,0x60b06,0x60407,0x30a0c,0x391fc,0x1d038,0x0e070,0x07fe0,0x03f80,0x02000},
   {0x00200,0x01f80,0x07fe0,0x0e270,0x1c038,0x38f1c,0x31f8c,0x630c6,0x66066,0x66266,0x66766,0x66266,0x630c6,0x31f8c,0x38f1c,0x1c038,0x0e270,0x07fe0,0x01f80,0x00200},
   {0x00000,0x020e0,0x071e0,0x07fe0,0x07fe0,0x07ffe,0x7ffff,0x7f8fe,0x7f07e,0x3e03c,0x1e03c,0x1e03e,0x3f07f,0x3f8ff,0x7ffff,0x3fff0,0x03ff0,0x03ff0,0x03c70,0x03820},
+  {0x18f8c,0x31fc6,0x23262,0x06730,0x00700,0x00700,0x00700,0x00700,0x00700,0x00d80,0x00d80,0x00880,0x018c0,0x01fc0,0x03fe0,0x03060,0x03060,0x06030,0x07ff0,0x07ff0},
+  {0x00000,0x00000,0x30000,0x30000,0x30004,0x3400e,0x3e00c,0x3701c,0x33038,0x33830,0x31c60,0x30ee0,0x307c0,0x30380,0x30380,0x30100,0x30000,0x3fffe,0x3fffe,0x00000},
+  {0x00000,0x00000,0x00000,0x3fffc,0x7fffe,0x60006,0x6ccc6,0x6ccc6,0x60006,0x60006,0x6ccc6,0x6ccc6,0x60006,0x67fe6,0x67fe6,0x7fffe,0x3fffc,0x00000,0x00000,0x00000},
+  {0x00000,0x00000,0x00000,0xf0000,0xf0000,0xff000,0xff000,0xf3000,0x03000,0x03fe0,0x03fe0,0x00060,0x0006f,0x0006f,0x0007f,0x0007f,0x0000f,0x00000,0x00000,0x00000},
+  {0x00000,0x01f80,0x07fe0,0x0e070,0x1c038,0x38f1c,0x31f8c,0x630c6,0x66666,0x66f66,0x66f66,0x66666,0x630c6,0x31f8c,0x38f1c,0x1c038,0x0e070,0x07fe0,0x01f80,0x00000},
 };
 
 #ifdef DT_LITE_SMITH
@@ -31,10 +36,14 @@ static const uint32_t hs_icons[7][20] = {
 #define HS_SMITH_ITEM LM_CHART
 #define HS_SMITH_LABEL "Chart"
 #endif
-static const uint8_t hs_home_items[] = {LM_CHECK, LM_HF, LM_TUNE, LM_FAV, HS_SMITH_ITEM, LM_CAL, LM_SET, LM_ADV};
-static const char *const hs_home_labels[] = {"SWR", "All Bands", "Tune", "Favorites", HS_SMITH_LABEL, "Calibrate"};
-static const pixel_t hs_icon_colors[] = {C_ACCENT, C_GOOD, RGB565(255,184,70), RGB565(255,218,90), RGB565(190,158,250), RGB565(36,212,204)};
-static const uint8_t hs_advanced_items[] = {LM_CHART, LM_CABLE, LM_COAX};
+// Page-major launcher: six features, gear, page navigation for touch and jog.
+static const uint8_t hs_home_items[] = {LM_CHECK, LM_HF, LM_DUAL, LM_FAV, LM_TUNE, LM_CAL, LM_SET, LM_ADV};
+static const uint8_t hs_advanced_items[] = {HS_SMITH_ITEM, LM_CHART, LM_CUSTOM, LM_CABLE, LM_COAX, LM_HF_OVERVIEW, LM_SET, LM_HOME};
+static const char *const hs_home_labels[] = {"SWR", "All Bands", "2m/70cm", "Favorites", "Tune", "Calibrate"};
+static const char *const hs_advanced_labels[] = {HS_SMITH_LABEL, "SWR\nChart", "Custom", "Cable\nCheck", "Coax Test", "HF\nOverview"};
+static const uint8_t hs_icon_ids[] = {0,1,7,3,2,5,4,8,9,10,11,1};
+static const pixel_t hs_icon_colors[] = {C_ACCENT, C_GOOD, C_ACCENT, RGB565(255,218,90), RGB565(255,184,70), RGB565(36,212,204),
+  RGB565(190,158,250), C_ACCENT, C_ACCENT, RGB565(255,184,70), C_GOOD, RGB565(36,212,204)};
 
 static bool hs_cal_saved(int range) {
   freq_t lo = l_cal_lo(range), hi = l_cal_hi(range);
@@ -59,75 +68,75 @@ static void hs_icon(int x, int y, int icon, int scale, pixel_t color) {
 }
 static void hs_launcher_move(int dir) {
   const uint8_t *items = L.view == LV_MENU ? hs_home_items : hs_advanced_items;
-  int n = L.view == LV_MENU ? 8 : 3, i = 0;
+  int n = 8, i = 0;
   while (i < n && items[i] != L.sel) i++;
   if (i >= n) i = dir > 0 ? n - 1 : 0;
   L.sel = items[(i + dir + n) % n];
   L.dirty = true;
 }
 static int hs_launcher_hit(int x, int y) {
-  if (L.view == LV_ADVANCED) {
-    if (x >= 4 && x < 316 && y >= 30 && y < 186) return hs_advanced_items[(y - 30) / 52];
-    return -1;
-  }
+  bool advanced = L.view == LV_ADVANCED;
+  const uint8_t *items = advanced ? hs_advanced_items : hs_home_items;
   if (y < 30 && x >= 278) return LM_SET;
-  if (y >= 200) return LM_ADV;
+  if (y >= 200 && x >= 4 && x < 316) return advanced ? LM_HOME : LM_ADV;
   if (y < 32 || y >= 195 || x < 4 || x >= 316) return -1;
   int col = (x - 4) / 106, row = (y - 32) / 83;
   if (col > 2 || row > 1 || (x - 4) % 106 >= 100 || (y - 32) % 83 >= 80) return -1;
-  return hs_home_items[row * 3 + col];
+  return items[row * 3 + col];
 }
 static void hs_launcher(void) {
   char b[28];
+  bool advanced = L.view == LV_ADVANCED;
+  const uint8_t *items = advanced ? hs_advanced_items : hs_home_items;
+  const char *const *labels = advanced ? hs_advanced_labels : hs_home_labels;
+  int page = advanced ? 6 : 0;
   l_fill(0, 0, L_W, L_H, C_BG);
   l_fill(0, 0, L_W, 29, C_HEADER);
   l_text(8, 5, 0, 2, C_ACCENT, C_HEADER, "HamSpot VNA");
   l_battery();
+  l_text(222, 10, 2, 1, C_MUTED, C_HEADER, advanced ? "2/2" : "1/2");
   l_fill(279, 1, 39, 27, L.sel == LM_SET ? C_ACCENT : C_KEY);
   hs_icon(289, 4, 6, 1, L.sel == LM_SET ? C_BG : C_TEXT);
   for (int i = 0; i < 6; i++) {
     int x = 4 + i % 3 * 106, y = 32 + i / 3 * 83;
-    bool selected = L.sel == hs_home_items[i];
+    bool selected = L.sel == items[i];
     l_fill(x, y + 2, 100, 76, C_KEY);
     l_fill(x + 2, y, 96, 80, C_KEY);
     if (selected) l_fill(x + 2, y + 3, 3, 74, C_ACCENT);
-    l_fill(x + 26, y + 3, 48, 44, C_HEADER);
-    hs_icon(x + 30, y + 5, i, 2, hs_icon_colors[i]);
-    int size = l_width_f(&dt_font_big, hs_home_labels[i]) <= 94 ? 2 : 1;
-    l_text(x + 50, y + 49, 1, size, C_TEXT, C_KEY, hs_home_labels[i]);
-    if (i == 0) {
+    // Use two large-font lines instead of shrinking long feature names.
+    const char *second = strchr(labels[i], '\n');
+    l_fill(x + 26, y, 48, 40, C_HEADER);
+    hs_icon(x + 30, y, hs_icon_ids[page + i], 2, hs_icon_colors[page + i]);
+    if (second) {
+      int h = l_font_h(2);
+      l_text(x + 50, y + 80 - 2 * h, 1, 2, C_TEXT, C_KEY, labels[i]);
+      l_text(x + 50, y + 80 - h, 1, 2, C_TEXT, C_KEY, second + 1);
+    } else l_text(x + 50, y + 49, 1, 2, C_TEXT, C_KEY, labels[i]);
+    if (!advanced && i == 0) {
       if (dt_band >= 0 && dt_band < DT_BANDS_ALL) {
         bool saved = dt_band_cal_slot(dt_band) >= 0;
         plot_printf(b, sizeof b, "%s %s", dt_bands[dt_band].name, saved ? "CAL OK" : "NEEDS CAL");
         if (l_width_f(&dt_font_smallb, b) > 96) strcpy(b, saved ? "CAL SAVED" : "NEEDS CAL");
         l_text(x + 50, y + 66, 1, 1, saved ? C_GOOD : C_WARN, C_KEY, b);
       } else l_text(x + 50, y + 66, 1, 1, C_MUTED, C_KEY, "Select band");
-    } else if (i == 5) {
+    } else if (!advanced && i == 2) {
+      bool saved = dt_band_cal_slot(11) >= 0 && dt_band_cal_slot(13) >= 0;
+      l_text(x + 50, y + 66, 1, 1, saved ? C_GOOD : C_WARN, C_KEY, saved ? "CAL SAVED" : "NEEDS CAL");
+    } else if (!advanced && i == 5) {
       int saved = hs_cal_count();
       plot_printf(b, sizeof b, "%d/4 SAVED", saved);
       l_text(x + 50, y + 66, 1, 1, saved == L_CAL_PRESETS ? C_GOOD : C_WARN, C_KEY, b);
+    } else if (advanced && i == 2) {
+      bool saved = dt_custom_hi > dt_custom_lo && dt_band_cal_slot(DT_BAND_CUSTOM) >= 0;
+      l_text(x + 50, y + 66, 1, 1, saved ? C_GOOD : dt_custom_hi ? C_WARN : C_MUTED,
+        C_KEY, dt_custom_hi ? saved ? "CAL SAVED" : "NEEDS CAL" : "SET RANGE");
     }
   }
-  l_fill(4, 201, 312, 35, L.sel == LM_ADV ? C_ACCENT : C_KEY);
-  l_text(160, 210, 1, 2, L.sel == LM_ADV ? C_BG : C_TEXT, L.sel == LM_ADV ? C_ACCENT : C_KEY, "Advanced tools");
+  bool nav = L.sel == (advanced ? LM_HOME : LM_ADV);
+  l_fill(4, 201, 312, 35, nav ? C_ACCENT : C_KEY);
+  l_text(160, 210, 1, 2, nav ? C_BG : C_TEXT, nav ? C_ACCENT : C_KEY, advanced ? "< Home" : "More tools >");
   const char *keys[4] = {NULL,NULL,NULL,NULL}; L_KEYS_HOOK(keys); (void)keys;
 }
-static void hs_advanced(void) {
-  static const char *const labels[] = {"SWR Chart", "Cable Check", "Coax Test"};
-  static const char *const desc[] = {"Full-size graph and marker", "Cable length and loss", "Coax impedance and VF"};
-  l_title("ADVANCED", NULL);
-  l_fill(0, L_BAR_H, L_W, L_H - L_BAR_H, C_BG);
-  for (int i = 0; i < 3; i++) {
-    int y = 30 + 52 * i; bool selected = L.sel == hs_advanced_items[i];
-    l_fill(4, y, 312, 48, C_KEY);
-    if (selected) l_fill(4, y, 3, 48, C_ACCENT);
-    l_text(14, y + 4, 0, 2, selected ? C_ACCENT : C_TEXT, C_KEY, labels[i]);
-    l_text(14, y + 26, 0, 1, C_MUTED, C_KEY, desc[i]);
-  }
-  l_fill(4, 201, 312, 35, C_KEY); l_text(160, 211, 1, 2, C_TEXT, C_KEY, "Home");
-  const char *keys[4] = {NULL,NULL,NULL,NULL}; L_KEYS_HOOK(keys); (void)keys;
-}
-
 static int hs_grid_cols(void) { return L.view == LV_BANDS ? 4 : 2; }
 static int hs_grid_h(void) { return L.view == LV_BANDS || L.view == LV_CAL_SETUP ? 40 : 34; }
 static int hs_grid_hit(int x, int y, int n) {
@@ -180,8 +189,8 @@ static void hs_grid(const char *title, int n, const char *(*label)(int), const c
   if (L.view == LV_BANDS) {
     l_text(6, 183, 0, 1, C_MUTED, C_BG, L.top ? "Other bands" : "Amateur bands");
     l_text(L_W - 6, 183, 2, 1, C_ACCENT, C_BG, L.top ? "2/2" : "1/2");
-    if (L.sel == DT_BAND_CUSTOM && dt_custom_hi)
-      l_text(L_W / 2, 183, 1, 1, C_ACCENT, C_BG, "CHANGE custom");
+    l_fill(112, 181, 96, 17, C_KEY);
+    l_text(L_W / 2, 183, 1, 1, C_ACCENT, C_KEY, "CUSTOM");
   }
 }
 
@@ -244,17 +253,18 @@ static const char *hs_sweep_edge(uint8_t flags) {
 // User-requested dip search; never expand beyond the loaded calibration,
 // never write calibration or custom range, and stop after three expansions.
 static void hs_wide_expand(void) {
-  if (!L.have || !l_cal_ok() || !(L.res.flags & 0x80) || (L.res.flags & 0x60)) return;
+  if (!L.have) return;
+  if (!l_cal_ok() || !(L.res.flags & 0x80) || (L.res.flags & 0x60)) { hs_wide = 2; return; }
   unsigned edge = L.res.flags & 3;
-  if (!edge) return;
+  if (!edge && hs_wide_steps) { hs_wide = 3; return; }
   if (hs_wide_steps >= 3) { hs_wide = 2; return; }
   freq_t lo = frequency0, hi = frequency1, span = hi - lo;
   if (!span || lo < cal_frequency0 || hi > cal_frequency1) { hs_wide = 2; return; }
   freq_t floor = cal_frequency0 > FREQUENCY_MIN ? cal_frequency0 : FREQUENCY_MIN;
   freq_t ceil = cal_frequency1 < FREQUENCY_MAX ? cal_frequency1 : FREQUENCY_MAX;
   if (lo < floor || hi > ceil) { hs_wide = 2; return; }
-  if (edge & 1) lo -= span < lo - floor ? span : lo - floor;
-  else hi += span < ceil - hi ? span : ceil - hi;
+  if (!edge || (edge & 1)) lo -= span < lo - floor ? span : lo - floor;
+  if (!edge || (edge & 2)) hi += span < ceil - hi ? span : ceil - hi;
   if (lo == frequency0 && hi == frequency1) { hs_wide = 2; return; }
   hs_wide_steps++;
   set_sweep_frequency(ST_START, lo);
@@ -270,19 +280,27 @@ static void hs_wide_toggle(void) {
     if (t >= frequency0 && t <= frequency1) dt_target_freq = t;
     hs_wide = hs_wide_steps = 0;
     L.have = false; L.dirty = true;
-  } else if (L.have && l_cal_ok() && (L.res.flags & 3) && !(L.res.flags & 0x60)) {
+  } else if (L.have && l_cal_ok() && (L.res.flags & 0x80) && !(L.res.flags & 0x60)) {
     hs_wide = 1; hs_wide_steps = 0;
     hs_wide_expand(); L.dirty = true;
   }
 }
 
-// Favorites use RAM only: do not repurpose upstream flash/config fields or
-// calibration slots. A user can select any of the 16 amateur bands.
-static uint16_t hs_favs = (1u << 3) | (1u << 5) | (1u << 11) | (1u << 13);
-static bool hs_edit_fav;
-static int hs_tile_band(int tile, bool filtered) {
+// Favorites are saved in an optional record on the existing config page.
+extern uint16_t hs_favs;
+static uint16_t hs_fav_original;
+static bool hs_edit_fav, hs_fav_error;
+static void hs_fav_finish(void) {
+  if (hs_edit_fav && (hs_favs != hs_fav_original || hs_fav_error)) {
+    hs_fav_error = config_save() != 0;
+  }
+  hs_edit_fav = false;
+}
+static int hs_tile_band(int tile, int filter) {
   for (int b = 0; b < 16; b++)
-    if (!filtered || (hs_favs & (1u << b))) { if (tile-- == 0) return b; }
+    if (!filter || (filter == 1 ? (hs_favs & (1u << b)) : (b == 11 || b == 13))) {
+      if (tile-- == 0) return b;
+    }
   return -1;
 }
 static void hs_fav_open(void) {
@@ -302,10 +320,15 @@ static void hs_fav_select(int b) {
   else if (hs_favs & (1u << b)) { l_open_band(b); l_go(LV_CHECK, 0); }
 }
 static void hs_fav_key(int k) {
-  if (k == 0) l_go(LV_MENU, LM_FAV);
-  else if (k == 1) { hs_edit_fav = !hs_edit_fav; if (!hs_edit_fav && !(hs_favs & (1u << L.sel))) hs_fav_move(1); L.dirty = true; }
+  if (k == 0) { hs_fav_finish(); l_go(LV_MENU, LM_FAV); }
+  else if (k == 1) {
+    if (hs_edit_fav) hs_fav_finish();
+    else { hs_edit_fav = true; hs_fav_original = hs_favs; }
+    if (!hs_edit_fav && !(hs_favs & (1u << L.sel))) hs_fav_move(1);
+    L.dirty = true;
+  }
   else if (k == 2 && hs_edit_fav) { hs_favs = 0xffff; L.dirty = true; }
-  else if (k == 3) { if (hs_edit_fav) { hs_edit_fav = false; if (!(hs_favs & (1u << L.sel))) hs_fav_move(1); L.dirty = true; } else hs_fav_select(L.sel); }
+  else if (k == 3) { if (hs_edit_fav) { hs_fav_finish(); if (!(hs_favs & (1u << L.sel))) hs_fav_move(1); L.dirty = true; } else hs_fav_select(L.sel); }
 }
 
 #define HS_NOCAL 65535u
@@ -315,7 +338,8 @@ static struct {
   uint16_t result[16], points;
   freq_t lo, hi, target;
   int8_t index, cal_slot;
-  bool running, only_fav, had_cal;
+  uint8_t mode; // 0 all, 1 favorites, 2 dual band
+  bool running, had_cal;
 } hs_scan;
 
 // A separate calibrated 101-point sweep per band; no config or cal saves.
@@ -343,7 +367,8 @@ static void hs_multi_stop(void) {
 static void hs_multi_next(void) {
   while (++hs_scan.index < 16) {
     int b = hs_scan.index;
-    if (hs_scan.only_fav && !(hs_favs & (1u << b))) continue;
+    if (hs_scan.mode == 1 && !(hs_favs & (1u << b))) continue;
+    if (hs_scan.mode == 2 && b != 11 && b != 13) continue;
     freq_t lo = dt_band_lo(b), hi = dt_band_hi(b);
     int slot = dt_cal_slot_for(lo, hi);
     if (slot < 0 || load_properties(slot) != 0 || !l_cal_ok()) {
@@ -379,31 +404,52 @@ static void hs_multi_result(void) {
       (uint16_t)(v * 100.0f + 0.5f);
   hs_multi_next();
 }
-static void hs_multi_open(void) { memset(hs_scan.result, 0, sizeof hs_scan.result); l_go(LV_MULTI, 0); }
+static void hs_multi_open(int mode) { hs_scan.mode = mode; memset(hs_scan.result, 0, sizeof hs_scan.result); l_go(LV_MULTI, 0); }
+// Always-visible direct scan-scope controls.
+#define HS_SCOPE_Y 21
+#define HS_SCOPE_H 21
+#define HS_SCAN_GRID_Y 45
+#define HS_SCAN_GRID_RH 35
+static void hs_multi_mode(int mode) {
+  if (hs_scan.running || hs_scan.mode == mode) return;
+  hs_scan.mode = mode;
+  memset(hs_scan.result, 0, sizeof hs_scan.result);
+  L.dirty = true;
+}
 static void hs_multi_key(int k) {
   if (k == 0) { hs_multi_stop(); l_go(LV_MENU, LM_HF); }
   else if (k == 3) { if (hs_scan.running) hs_multi_stop(); else hs_multi_start(); }
-  else if (!hs_scan.running && k == 1) {
-    hs_scan.only_fav = !hs_scan.only_fav;
-    memset(hs_scan.result, 0, sizeof hs_scan.result); L.dirty = true;
-  } else if (!hs_scan.running && k == 2) l_hf_open();
+  else if (!hs_scan.running && k == 1) { hs_hf_launcher = false; l_hf_open(); }
 }
 static void hs_multi_grid(bool favorites) {
   char b[20];
   l_title(favorites ? (hs_edit_fav ? "EDIT FAVORITES" : "FAVORITES") :
-          (hs_scan.running ? "SCANNING" : "MULTI-BAND"), NULL);
+          (hs_scan.running ? "SCANNING" : hs_scan.mode == 2 ? "2m / 70cm" : "MULTI-BAND"), NULL);
   l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
-  bool filtered = favorites ? !hs_edit_fav : hs_scan.only_fav;
+  int filtered = favorites ? !hs_edit_fav : hs_scan.mode;
+  bool dual = !favorites && hs_scan.mode == 2;
+  if (!favorites) {
+    static const char *const modes[] = {"ALL", "FAVORITES", "2m/70cm"};
+    for (int m = 0; m < 3; m++) {
+      int x = m * 106 + 2;
+      bool active = hs_scan.mode == m;
+      pixel_t bg = active ? C_ACCENT : C_KEY;
+      l_fill(x, HS_SCOPE_Y, 102, HS_SCOPE_H, bg);
+      l_text(x + 51, HS_SCOPE_Y + 5, 1, 1, active ? C_BG : hs_scan.running ? C_MUTED : C_TEXT, bg, modes[m]);
+    }
+  }
   for (int tile = 0; tile < 16; tile++) {
     int i = hs_tile_band(tile, filtered);
     if (i < 0) break;
     bool fav = (hs_favs & (1u << i)) != 0;
-    int x = tile % 4 * 80 + 2, y = 24 + tile / 4 * 40;
+    int x = dual ? tile * 160 + 4 : tile % 4 * 80 + 2;
+    int y = dual ? HS_SCAN_GRID_Y : favorites ? 24 + tile / 4 * 40 : HS_SCAN_GRID_Y + tile / 4 * HS_SCAN_GRID_RH;
+    int w = dual ? 152 : 76, h = dual ? 135 : favorites ? 36 : HS_SCAN_GRID_RH - 3;
     pixel_t bg = favorites && hs_edit_fav && fav ? C_HEADER : C_KEY;
-    l_fill(x, y, 76, 36, bg);
+    l_fill(x, y, w, h, bg);
     if ((favorites && L.sel == i) || (!favorites && hs_scan.running && hs_scan.index == i))
-      l_fill(x, y, 3, 36, C_ACCENT);
-    l_text(x + 38, y + 1, 1, 2, fav ? C_ACCENT : C_TEXT, bg, dt_bands[i].name);
+      l_fill(x, y, 3, h, C_ACCENT);
+    l_text(x + w / 2, y + (dual ? 12 : 1), 1, 2, fav ? C_ACCENT : C_TEXT, bg, dt_bands[i].name);
     pixel_t c = C_MUTED;
     if (favorites) {
       bool saved = dt_band_cal_slot(i) >= 0;
@@ -415,17 +461,24 @@ static void hs_multi_grid(bool favorites) {
       if (v == HS_NOCAL) { strcpy(b, "NO CAL"); c = C_WARN; }
       else if (v == HS_OPEN) { strcpy(b, "HIGH/OPEN"); c = C_WARN; }
       else if (v == HS_HIGH) { strcpy(b, "HIGH"); c = C_BAD; }
-      else if (!v) strcpy(b, hs_scan.running && hs_scan.index == i ? "SCAN..." : "-");
+      else if (!v) {
+        if (hs_scan.running && hs_scan.index == i) strcpy(b, "SCAN...");
+        else if (dt_band_cal_slot(i) < 0) { strcpy(b, "NO CAL"); c = C_WARN; }
+        else strcpy(b, "-");
+      }
       else { plot_printf(b, sizeof b, "%.2f", ARG_F((float)v / 100.0f)); c = l_swr_color((float)v / 100.0f); }
     }
-    l_text(x + 38, y + 22, 1, 1, c, bg, b);
+    l_text(x + w / 2, y + (dual ? 57 : favorites ? 22 : 19), 1, dual ? 2 : 1, c, bg, b);
+    if (dual) {
+      bool saved = dt_band_cal_slot(i) >= 0;
+      l_text(x + w / 2, y + 102, 1, 1, saved ? C_GOOD : C_WARN, bg, saved ? "CAL SAVED" : "NEEDS CAL");
+    }
   }
-  l_text(6, 187, 0, 1, C_MUTED, C_BG, favorites ? (!hs_favs && !hs_edit_fav ? "No favorites - EDIT" : "Session favorites") :
-         hs_scan.running ? "Minimum SWR / band" : hs_scan.only_fav ? "Favorite bands" : "All amateur bands");
+  l_text(6, 187, 0, 1, C_MUTED, C_BG, favorites ? (hs_fav_error ? "SAVE FAILED" : !hs_favs && !hs_edit_fav ? "No favorites - EDIT" : hs_edit_fav ? "DONE to save" : "Saved favorites") :
+         hs_scan.running ? "Minimum SWR / band" : hs_scan.mode == 1 ? "Favorite bands" : hs_scan.mode == 2 ? "2m / 70cm minimum SWR" : "All amateur bands");
   if (favorites)
     l_keys("MENU", hs_edit_fav ? "VIEW" : "EDIT", hs_edit_fav ? "ALL" : NULL, hs_edit_fav ? "DONE" : "OPEN");
-  else l_keys("MENU", hs_scan.running ? NULL : hs_scan.only_fav ? "ALL" : "FAVS",
-              hs_scan.running ? NULL : "HF", hs_scan.running ? "STOP" : "SCAN");
+  else l_keys("MENU", hs_scan.running ? NULL : "HF", NULL, hs_scan.running ? "STOP" : "SCAN");
 }
 
 static void hs_graph(int gx, int gy, int gw, int gh, int marker, bool have) {
@@ -477,8 +530,8 @@ static void hs_check(void) {
   l_textf(124, 131, 2, 2, ok && cal ? l_swr_color(ts) : C_MUTED, C_BG, 112, b);
   l_textf(124, 153, 2, 1, C_ACCENT, C_BG, 70, dt_mode_name(dt_mode));
   l_textf(8, 174, 0, 1, cal ? C_GOOD : C_WARN, C_BG, 118, cal ? "CALIBRATED" : "CAL NEEDED");
-  l_textf(8, 187, 0, 1, C_ACCENT, C_BG, 118, hs_wide ? (hs_wide == 2 ? "LIMIT - RESET" : "NORMAL (TAP)") :
-      ok && cal && (L.res.flags & 3) && !(L.res.flags & 0x60) ? "WIDEN (TAP)" : "");
+  l_textf(8, 187, 0, 1, C_ACCENT, C_BG, 118, hs_wide ? (hs_wide == 2 ? "LIMIT - RESET" : hs_wide == 1 ? "SEARCHING..." : "NORMAL (TAP)") :
+      ok && cal && !(L.res.flags & 0x60) ? "FIND DIP (TAP)" : "");
 
   // Left/right band limits, plot, and 2:1 bandwidth. The bandwidth is clipped to
   // this sweep if it reaches an edge, so do not present it as a full out-of-band BW.
@@ -512,7 +565,7 @@ static void hs_check(void) {
 static void hs_tune(void) {
   char b[32];
   bool cal = l_cal_ok();
-  l_title("TUNE", cal ? NULL : "NO CAL");
+  l_title("TUNE", cal ? "CAL OK" : "NEEDS CAL");
   if (!l_live) {
     l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
     l_text(8, 27, 0, 1, C_MUTED, C_BG, "LIVE SWR");
@@ -554,7 +607,7 @@ static void hs_tune(void) {
 static void hs_chart(void) {
   char b[32];
   bool cal = l_cal_ok();
-  l_title("SWR CHART", cal && dt_band >= 0 ? dt_bands[dt_band].name : "NO CAL");
+  l_title("SWR CHART", cal ? "CAL OK" : "NEEDS CAL");
   if (!l_live) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   int n = sweep_points;
   if (L.marker < 0) L.marker = 0;
@@ -606,8 +659,7 @@ static void hs_cal_step(void) {
 
 static bool hs_render(void) {
   switch (L.view) {
-    case LV_MENU: hs_launcher(); return true;
-    case LV_ADVANCED: hs_advanced(); return true;
+    case LV_MENU: case LV_ADVANCED: hs_launcher(); return true;
     case LV_SETTINGS:
       hs_grid("SETTINGS", LM_SET_N, l_set_label, l_set_value);
       l_keys("MENU", "UP", "DOWN", "OPEN"); return true;
@@ -627,7 +679,7 @@ static bool hs_render(void) {
       l_title("ABOUT", NULL);
       l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
       l_text(8, 30, 0, 2, C_ACCENT, C_BG, "HamSpot VNA");
-      l_text(8, 57, 0, 1, C_TEXT, C_BG, "0.4 preview / DipStick Lite 0.18");
+      l_text(8, 57, 0, 1, C_TEXT, C_BG, "0.6.1 preview / DipStick Lite 0.18");
       l_lines(8, 82, 1, C_MUTED, 14, "Based on DipStick by Dude Tested and Friends.\nNanoVNA-D by DiSlord; original NanoVNA by edy555.\nFree and open source (GPL).\ngithub.com/guns4america/hamspot-vna");
       l_keys("BACK", NULL, NULL, NULL); return true;
     default: return false; // Smith, keypad and calibration done fit with the adjusted dimensions.

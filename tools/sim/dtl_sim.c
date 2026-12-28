@@ -189,7 +189,16 @@ static int caldata_save(int id) {
 }
 static int sim_vbat = 3950;
 static int adc_vbat_read(void) { return sim_vbat; }
-static int config_save(void) { config_saves++; return 0; }
+#ifdef HAMSPOT_VNA
+uint16_t hs_favs = 0x2828, sim_fav_saved = 0x2828;
+#endif
+static int config_save(void) {
+  config_saves++;
+#ifdef HAMSPOT_VNA
+  sim_fav_saved = hs_favs;
+#endif
+  return 0;
+}
 static void lcd_set_rotation(uint8_t r) { rotation = r; }
 static void lcd_set_flip(bool f) { rotation = f ? 2 : 0; }
 static void lcd_setBrightness(int b) { brightness_set = b; }
@@ -556,7 +565,23 @@ int main(int argc, char **argv) {
   tap(298, 14); expect("gear opens settings", L.view == LV_SETTINGS);
   keyl("MENU"); expect("settings returns home", L.view == LV_MENU);
   tap(160, 219); expect("advanced tools button opens secondary menu", L.view == LV_ADVANCED);
-  screen("advanced"); tap(160, 219); expect("advanced home button", L.view == LV_MENU);
+  screen("advanced");
+  bool labels_fit = true;
+  for (int i = 0; i < 6; i++) {
+    const char *first = hs_advanced_labels[i], *second = strchr(first, '\n');
+    if (l_width_f(&dt_font_big, first) > 94 || (second && l_width_f(&dt_font_big, second + 1) > 94))
+      labels_fit = false;
+  }
+  expect("all advanced labels fit big font and vertical space", labels_fit && 80 - 2 * l_font_h(2) >= 40);
+  tap(298, 14); expect("page 2 gear opens settings", L.view == LV_SETTINGS);
+  keyl("MENU"); expect("settings returns page 2", L.view == LV_ADVANCED);
+  tap(260, 75); expect("custom tile opens keypad", L.view == LV_KEYPAD && L.kp_target == 2);
+  keyl("BACK"); expect("custom cancel returns page 2", L.view == LV_ADVANCED);
+  tap(160, 75); expect("chart with no band opens band selection", L.view == LV_BANDS && hs_band_dest == LV_CHART);
+  keyl("MENU"); expect("cancel band picker returns page 2", L.view == LV_ADVANCED);
+  tap(160, 219); expect("advanced home button", L.view == LV_MENU);
+  tap(260, 75); expect("dedicated dual icon opens 2m/70cm", L.view == LV_MULTI && hs_scan.mode == 2);
+  keyl("MENU"); expect("dual returns home", L.view == LV_MENU);
   tap(52, 75); // SWR icon
   expect("Antenna Check opens band grid", L.view == LV_BANDS && rotation == 0);
   screen("bands");
@@ -580,6 +605,11 @@ int main(int argc, char **argv) {
   expect("calibrated 40m dashboard with measured sweep", L.view == LV_CHECK && l_cal_ok() && L.have && L.res.swr < 1.5 && rotation == 0);
   expect("correct resonance", abs((int)L.res.f_dip - 7155000) < 10000);
   screen("check");
+  freq_t initial_lo = frequency0, initial_hi = frequency1;
+  tap(55, 192); loop_once();
+  expect("Find Dip widens even with an interior minimum", hs_wide && frequency0 < initial_lo && frequency1 > initial_hi);
+  tap(55, 192); loop_once();
+  expect("Find Dip reset restores original band", !hs_wide && frequency0 == initial_lo && frequency1 == initial_hi);
   float band_min = 0;
   freq_t band_at = 0;
   expect("in-band dip matches sweep minimum", hs_band_min(&band_min, &band_at) &&
@@ -636,7 +666,9 @@ int main(int argc, char **argv) {
   keyl("BACK"); keyl("STEP"); keyl("+");
   expect("tune controls remain accessible", L.view == LV_TUNE); screen("tune_step");
   keyl("BACK"); expect("tune returns band sweep", L.view == LV_CHECK && frequency0 == saved_lo && frequency1 == saved_hi && sweep_points == saved_points);
-  keyl("BANDS"); keyl("DOWN");
+  keyl("BANDS"); tap(160, 190);
+  expect("custom shortcut on first page", L.view == LV_KEYPAD && L.kp_target == 2);
+  keyl("BACK"); l_go(LV_BANDS, 3); loop_once(); keyl("DOWN");
   expect("second page includes other bands", L.view == LV_BANDS && L.top == 16);
   screen("bands_other");
   l_go(LV_BANDS, DT_BAND_CUSTOM); screen("custom");
@@ -651,18 +683,29 @@ int main(int argc, char **argv) {
   L.sel = LM_ROT - LM_GEN; push(); expect("flip back", rotation == 0);
   L.sel = LM_TOUCH - LM_GEN; push(); expect("stock touch calibration still accessible", touch_cal_runs > 0 && rotation == 0);
   l_go(LV_MENU, LM_CHECK); loop_once(); screen("home_cal_saved");
-  tap(160, 219); tap(80, 103); expect("legacy cable tool remains available in portrait", L.view == LV_CABLE && (rotation & 1)); screen("legacy_cable");
+  tap(160, 219); tap(52, 155); expect("legacy cable tool remains available in portrait", L.view == LV_CABLE && (rotation & 1)); screen("legacy_cable");
   long_push(); expect("return to advanced landscape", L.view == LV_ADVANCED && rotation == 0);
-  tap(160, 219); expect("advanced returns home", L.view == LV_MENU);
+  tap(160, 155); expect("coax icon opens legacy tool", L.view == LV_COAX);
+  long_push(); expect("coax returns advanced", L.view == LV_ADVANCED);
+  tap(260, 155); expect("HF overview icon opens legacy tool", L.view == LV_HF);
+  long_push(); expect("HF overview returns advanced", L.view == LV_ADVANCED);
+  tap(160, 75); expect("SWR chart icon opens chart", L.view == LV_CHART);
+  long_push(); expect("chart returns advanced", L.view == LV_ADVANCED);
 #ifdef DT_LITE_SMITH
-  tap(160, 155); expect("Smith chart icon opens landscape", L.view == LV_SMITH && rotation == 0);
+  tap(52, 75); expect("Smith chart icon opens landscape", L.view == LV_SMITH && rotation == 0);
   loop_once(); screen("smith"); long_push();
+  expect("Smith returns advanced", L.view == LV_ADVANCED);
 #endif
+  tap(160, 219); expect("advanced returns home", L.view == LV_MENU);
   l_go(LV_MENU, LM_CHECK); tap(52, 155); expect("favorites icon opens", L.view == LV_FAV);
   screen("favorites");
   keyl("EDIT"); tap(40, 44); expect("favorite toggle adds 160m", hs_favs & 1);
   tap(40, 44); expect("favorite toggle removes 160m", !(hs_favs & 1));
-  screen("favorites_edit"); keyl("DONE"); tap(40, 44);
+  tap(40, 44); int saves = config_saves;
+  screen("favorites_edit"); keyl("DONE");
+  expect("favorites saved once on edit completion", config_saves == saves + 1 && sim_fav_saved == hs_favs && (hs_favs & 1));
+  hs_favs = sim_fav_saved; hs_fav_open(); expect("stored favorite restored", hs_favs & 1);
+  keyl("EDIT"); tap(40, 44); keyl("DONE"); tap(40, 44);
   expect("favorite tile opens 40m", L.view == LV_CHECK && dt_band == 3);
   l_go(LV_MENU, LM_CHECK); tap(160, 75); expect("multi-band icon opens", L.view == LV_MULTI);
   saved_lo = frequency0; saved_hi = frequency1; saved_points = sweep_points;
@@ -672,11 +715,29 @@ int main(int argc, char **argv) {
   expect("uncalibrated 2m skipped", hs_scan.result[11] == HS_NOCAL);
   expect("scan restores previous sweep", frequency0 == saved_lo && frequency1 == saved_hi && sweep_points == saved_points && dt_band == 3);
   screen("multi_band");
-  keyl("FAVS"); keyl("SCAN");
+  tap(160, 30); expect("Favorites tab selects directly", hs_scan.mode == 1); keyl("SCAN");
   for (int i = 0; i < 20 && hs_scan.running; i++) loop_once();
   expect("favorites-only scan skips other bands", hs_scan.result[0] == 0 && hs_scan.result[3] > 0 && hs_scan.result[11] == HS_NOCAL);
   screen("multi_favorites");
-  keyl("ALL"); keyl("SCAN"); keyl("STOP");
+  tap(265, 30); expect("2m/70cm tab selects directly", hs_scan.mode == 2); keyl("SCAN");
+  for (int i = 0; i < 20 && hs_scan.running; i++) loop_once();
+  expect("dual scan only selects 2m and 70cm", hs_scan.result[11] == HS_NOCAL && hs_scan.result[13] == HS_NOCAL && !hs_scan.result[3]);
+  screen("dual_band");
+  // Add a simulated VHF/UHF calibration and verify both actual measurements.
+  slots[1] = slots[0]; slot_used[1] = true;
+  slots[1]._frequency0 = slots[1]._cal_frequency0 = 45000000;
+  slots[1]._frequency1 = slots[1]._cal_frequency1 = 475000000;
+  keyl("SCAN");
+  for (int i = 0; i < 20 && hs_scan.running; i++) loop_once();
+  expect("dual scan measures both calibrated bands and restores previous sweep",
+    hs_scan.result[11] && hs_scan.result[11] != HS_NOCAL && hs_scan.result[13] && hs_scan.result[13] != HS_NOCAL &&
+    !hs_scan.running && frequency0 == saved_lo && frequency1 == saved_hi);
+  screen("dual_calibrated");
+  tap(52, 30); expect("All tab selects directly", hs_scan.mode == 0);
+  tap(265, 30); expect("2m/70cm requires only one tap from All", hs_scan.mode == 2);
+  tap(52, 30); keyl("SCAN");
+  tap(265, 30); expect("scope locked during scan", hs_scan.running && hs_scan.mode == 0);
+  keyl("STOP");
   expect("stop restores prior range", !hs_scan.running && frequency0 == saved_lo && frequency1 == saved_hi);
   keyl("SCAN");
   freq_t multi_lo = frequency0, multi_hi = frequency1;

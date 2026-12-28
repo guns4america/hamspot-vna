@@ -84,8 +84,8 @@ enum { LV_MENU, LV_CHECK, LV_BANDS, LV_TUNE, LV_CHART, LV_CABLE, LV_COAX, LV_CAL
 // One table for both lists: the main menu is the entries up to Settings, and
 // the Settings list is the ones after it (LM_GEN on), as on the H4 (issue #97)
 #ifdef HAMSPOT_VNA
-#define LM_FAV_E LM_FAV, LM_ADV,
-#define LM_FAV_S "Favorites", "Advanced",
+#define LM_FAV_E LM_FAV, LM_ADV, LM_DUAL, LM_CUSTOM, LM_HF_OVERVIEW, LM_HOME,
+#define LM_FAV_S "Favorites", "Advanced", "2m/70cm", "Custom", "HF Overview", "Home",
 #define LM_HF_S "Multi-band"
 #else
 #define LM_FAV_E
@@ -166,6 +166,8 @@ static struct {
 // Core workflows use landscape; the legacy advanced pages remain available
 // in their original portrait layout until their Android replacements are validated.
 static uint8_t hs_wide, hs_wide_steps;
+static bool hs_settings_advanced, hs_chart_launcher, hs_hf_launcher, hs_custom_launcher;
+static uint8_t hs_band_dest;
 static bool l_landscape(void) {
   return L.view != LV_CABLE && L.view != LV_COAX && L.view != LV_HF;
 }
@@ -393,7 +395,7 @@ static void l_battery(void) {
   char b[6];
   plot_printf(b, sizeof b, "%d%c", p, '%');
   #ifdef HAMSPOT_VNA
-  l_textf(L.view == LV_MENU ? L_W - 48 : L_W - 4, L.view == LV_MENU ? 10 : 4, 2, 1, C_TEXT, p <= 10 ? C_BAD : C_HEADER, l_bat_w, b);
+  l_textf((L.view == LV_MENU || L.view == LV_ADVANCED) ? L_W - 48 : L_W - 4, (L.view == LV_MENU || L.view == LV_ADVANCED) ? 10 : 4, 2, 1, C_TEXT, p <= 10 ? C_BAD : C_HEADER, l_bat_w, b);
 #else
   l_textf(L_W - 4, 4, 2, 1, p <= 10 ? C_TEXT : C_BG, p <= 10 ? C_BAD : C_ACCENT, l_bat_w, b);
 #endif
@@ -449,7 +451,13 @@ static void l_busy(void) {
   l_text(L_W / 2, L_KEYS_Y + 12, 1, 1, C_ACCENT, C_BG, "Measuring...");
 }
 
-static bool l_cal_ok(void) { return (cal_status & CALSTAT_APPLY) != 0; }
+static bool l_cal_ok(void) {
+  return (cal_status & CALSTAT_APPLY) != 0
+#ifdef HAMSPOT_VNA
+    && frequency0 >= cal_frequency0 && frequency1 <= cal_frequency1
+#endif
+    ;
+}
 
 static int l_stars(float swr) {
   return swr < 1.205f ? 5 : swr < 1.505f ? 4 : swr < 2.005f ? 3 : swr < 2.505f ? 2 : 1;
@@ -535,6 +543,9 @@ static void l_tune_leave(void) {
 static const char l_kp_keys[12] = {'1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '<'};
 
 static void l_kp_open(uint8_t target) {
+#ifdef HAMSPOT_VNA
+  if (target != 3) hs_custom_launcher = false;
+#endif
   L.kp[0] = 0; L.kp_err = NULL; L.kp_target = target; L.kp_armed = 0;
   l_go(LV_KEYPAD, 0);
 }
@@ -554,6 +565,9 @@ static void l_custom_load(void) {
 static void l_kp_press(char c) {
   int n = strlen(L.kp);
   L.kp_err = NULL;
+#ifdef HAMSPOT_VNA
+  L.kp_armed = 0;
+#endif
   if (c == '<') { if (n) L.kp[n - 1] = 0; }
   else if (n < L_KP_LEN && (c != '.' || !strchr(L.kp, '.'))) { L.kp[n] = c; L.kp[n + 1] = 0; }
   L.live = true;
@@ -573,6 +587,9 @@ static freq_t l_kp_value(uint32_t unit) {
 static void l_open_band(int b);
 static void l_kp_enter(uint32_t unit) {
   uint8_t back = L.kp_target >= 2 ? LV_BANDS : L.kp_target ? LV_CHECK : LV_TUNE;
+#ifdef HAMSPOT_VNA
+  if (!L.kp[0] && hs_custom_launcher) { hs_custom_launcher = false; l_go(LV_ADVANCED, LM_CUSTOM); return; }
+#endif
   if (!L.kp[0]) { l_go(back, back == LV_BANDS ? DT_BAND_CUSTOM : 0); return; }   // nothing typed: back unchanged
   freq_t f = l_kp_value(unit);
   if (L.kp_target >= 2) {                        // the custom range: its start, then its end
@@ -580,12 +597,25 @@ static void l_kp_enter(uint32_t unit) {
     if (L.kp_target == 2) { freq_t lo = f; l_kp_open(3); L.kp_lo = lo; return; }
     if (f < L.kp_lo + 10000) { L.kp_err = "The end must be above the start"; L.live = true; return; }
     const properties_t *p = get_properties(L_CUSTOM_SLOT);
-    if (p && p->_reserved != DT_CAL_CUSTOM && !L.kp_armed) {
+    if (p &&
+#ifdef HAMSPOT_VNA
+        (p->_reserved != DT_CAL_CUSTOM || ((p->_cal_status & CALSTAT_APPLY) &&
+          (p->_frequency0 != L.kp_lo || p->_frequency1 != f))) &&
+#else
+        p->_reserved != DT_CAL_CUSTOM &&
+#endif
+        !L.kp_armed) {
       L.kp_armed = 1; L.kp_err = "Replaces a calibration. Press again."; L.live = true; return;
     }
     l_custom_store(L.kp_lo, f);
     l_open_band(DT_BAND_CUSTOM);
+#ifdef HAMSPOT_VNA
+    hs_custom_launcher = false;
+    uint8_t dest = hs_band_dest ? hs_band_dest : LV_CHECK; hs_band_dest = 0;
+    l_go(dest, 0);
+#else
     l_go(LV_CHECK, 0);
+#endif
     return;
   }
   if (L.kp_target) {                             // the TARGET: anywhere in the sweep on screen
@@ -1147,6 +1177,9 @@ static void l_smith_screen(void) {
   int n = sweep_points;
   bool redraw = !l_live;
   l_title("SMITH CHART", dt_band >= 0 ? dt_bands[dt_band].name : NULL);
+#ifdef HAMSPOT_VNA
+  l_textf(8, 76, 0, 1, l_cal_ok() ? C_GOOD : C_WARN, C_BG, 90, l_cal_ok() ? "CAL OK" : "NEEDS CAL");
+#endif
   if (L.marker < 0) L.marker = 0;
   if (L.marker >= n) L.marker = n - 1;
   if (!L.have || n < 2) n = 0;
@@ -1210,7 +1243,11 @@ static void l_smith_screen(void) {
     plot_printf(b, sizeof b, "%.3f MHz", ARG_F((float)getFrequency(L.marker) / 1e6f));
     l_textf(8, L_BAR_H + 6, 0, 1, C_TEXT, C_BG, 100, b);
     if (v < 10.0f) plot_printf(b, sizeof b, "SWR %.2f", ARG_F(v)); else strcpy(b, "SWR HIGH");
-    l_textf(L_W - 8, L_BAR_H + 4, 2, 2, v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, 120, b);
+    l_textf(L_W - 8, L_BAR_H + 4, 2, 2,
+#ifdef HAMSPOT_VNA
+      !l_cal_ok() ? C_MUTED :
+#endif
+      v < 10.0f ? l_swr_color(v) : C_BAD, C_BG, 120, b);
     if (d > 1e-6f) {
       float r = 50.0f * (1.0f - re * re - im * im) / d, x = 100.0f * im / d;
       plot_printf(b, sizeof b, "%.1f %c j%.1f ohm", ARG_F(r), x < 0 ? '-' : '+', ARG_F(x < 0 ? -x : x));
@@ -1227,7 +1264,13 @@ static void l_smith_screen(void) {
 
 static void l_hf_screen(void) {
   char b[24];
-  l_title("HF OVERVIEW", NULL);
+  l_title("HF OVERVIEW",
+#ifdef HAMSPOT_VNA
+    L.hf_ok && l_cal_ok() ? "CAL OK" : "NEEDS CAL"
+#else
+    NULL
+#endif
+  );
   if (!l_live) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   if (!L.hf_ok) {
     l_text(8, 30, 0, 2, C_WARN, C_BG, "No HF calibration");
@@ -1278,7 +1321,13 @@ static void l_hf_screen(void) {
 
 static void l_cable_screen(void) {
   char b[32];
-  l_title("CABLE CHECK", NULL);
+  l_title("CABLE CHECK",
+#ifdef HAMSPOT_VNA
+    dt_cal_slot_for(3000000, 28000000) >= 0 || dt_cal_slot_for(50000000, 200000000) >= 0 ? "CAL SAVED" : "NEEDS CAL"
+#else
+    NULL
+#endif
+  );
   l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   int ci = L_CFG_COAX % L_COAX_COUNT;
   bool feet = !(L_CFG_FLAGS & L_FLAG_METRES);
@@ -1313,7 +1362,13 @@ static void l_coax_screen(void) {
   char b[40];
   bool feet = !(L_CFG_FLAGS & L_FLAG_METRES);
   const char *u = feet ? "ft" : "m";
-  l_title("COAX TEST", NULL);
+  l_title("COAX TEST",
+#ifdef HAMSPOT_VNA
+    dt_cal_slot_for(3000000, 28000000) >= 0 || dt_cal_slot_for(50000000, 200000000) >= 0 ? "CAL SAVED" : "NEEDS CAL"
+#else
+    NULL
+#endif
+  );
   if (!l_live || L.cx_step) l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
   else l_fill(0, 44, L_W, 62, C_BG);            // a jog step: only the length
   if (L.cx_step == 0) {
@@ -1525,9 +1580,17 @@ static void l_back(void) {
       if (dt_band >= 0) { L.have = false; l_go(LV_CHECK, 0); break; }
 #endif
       l_go(LV_MENU, LM_TUNE); break;
-    case LV_HF: if (dt_band >= 0) dt_select_band(dt_band); l_go(LV_MENU, LM_HF); break;
+    case LV_HF: if (dt_band >= 0) dt_select_band(dt_band);
+#ifdef HAMSPOT_VNA
+      if (hs_hf_launcher) { hs_hf_launcher = false; l_go(LV_ADVANCED, LM_HF_OVERVIEW); break; }
+#endif
+      l_go(LV_MENU, LM_HF); break;
     case LV_CAL_STEP: if (dt_band >= 0) dt_select_band(dt_band); l_go(LV_CAL_SETUP, L.cal_range); break;
-    case LV_KEYPAD: l_go(L.kp_target >= 2 ? LV_BANDS : L.kp_target ? LV_CHECK : LV_TUNE, L.kp_target >= 2 ? DT_BAND_CUSTOM : 0); break;   // (Tune Mode keeps running under its number pad)
+    case LV_KEYPAD:
+#ifdef HAMSPOT_VNA
+      if (hs_custom_launcher) { hs_custom_launcher = false; l_go(LV_ADVANCED, LM_CUSTOM); break; }
+#endif
+      l_go(L.kp_target >= 2 ? LV_BANDS : L.kp_target ? LV_CHECK : LV_TUNE, L.kp_target >= 2 ? DT_BAND_CUSTOM : 0); break;   // (Tune Mode keeps running under its number pad)
     case LV_COAX:
       if (L.cx_step == 1 || L.cx_step == 2) { L.cx_step--; L.cx_err = 0; L.dirty = true; break; }
 #ifdef HAMSPOT_VNA
@@ -1535,7 +1598,11 @@ static void l_back(void) {
 #else
       l_go(LV_MENU, LM_COAX); break;
 #endif
-    case LV_SETTINGS: l_go(LV_MENU, LM_SET); break;
+    case LV_SETTINGS:
+#ifdef HAMSPOT_VNA
+      if (hs_settings_advanced) { l_go(LV_ADVANCED, LM_SET); break; }
+#endif
+      l_go(LV_MENU, LM_SET); break;
     case LV_ABOUT: l_go(LV_SETTINGS, LM_ABOUT - LM_GEN); break;
     case LV_CABLE: l_save_coax();
 #ifdef HAMSPOT_VNA
@@ -1546,14 +1613,20 @@ static void l_back(void) {
     #ifdef HAMSPOT_VNA
     case LV_ADVANCED: l_go(LV_MENU, LM_ADV); break;
     case LV_MULTI: hs_multi_stop(); l_go(LV_MENU, LM_HF); break;
-    case LV_FAV: l_go(LV_MENU, LM_FAV); break;
+    case LV_FAV: hs_fav_finish(); l_go(LV_MENU, LM_FAV); break;
     case LV_CHART:
+      if (hs_chart_launcher) { hs_chart_launcher = false; l_go(LV_ADVANCED, LM_CHART); break; }
       if (dt_band >= 0) { l_go(LV_CHECK, 0); break; }
       l_go(LV_MENU, LM_CHART); break;
     case LV_BANDS:
+      if (hs_band_dest) {
+        int item = hs_band_dest == LV_CHART ? LM_CHART : HS_SMITH_ITEM;
+        hs_band_dest = 0; l_go(LV_ADVANCED, item); break;
+      }
       if (dt_band >= 0) { l_go(LV_CHECK, 0); break; }
       l_go(LV_MENU, LM_CHECK); break;
-    case LV_CHECK: case LV_SMITH: case LV_CAL_SETUP: case LV_CAL_DONE:
+    case LV_SMITH: l_go(LV_ADVANCED, HS_SMITH_ITEM); break;
+    case LV_CHECK: case LV_CAL_SETUP: case LV_CAL_DONE:
 #else
     case LV_BANDS: case LV_CHECK: case LV_CHART: case LV_SMITH: case LV_CAL_SETUP: case LV_CAL_DONE:
 #endif
@@ -1582,24 +1655,41 @@ static void l_select(void) {
       switch (L.view == LV_SETTINGS ? LM_GEN + L.sel : L.sel) {
         case LM_CHECK: l_open_check(); break;
         case LM_TUNE:  l_tune_open(); break;
-        case LM_CHART: if (dt_band < 0) { l_go(LV_BANDS, 5); break; } l_open_band(dt_band); l_go(LV_CHART, 0); break;
+        case LM_CHART:
+#ifdef HAMSPOT_VNA
+          hs_chart_launcher = true;
+          if (dt_band < 0) hs_band_dest = LV_CHART;
+#endif
+          if (dt_band < 0) { l_go(LV_BANDS, 5); break; } l_open_band(dt_band); l_go(LV_CHART, 0); break;
 #ifdef DT_LITE_SMITH
-        case LM_SMITH: if (dt_band < 0) { l_go(LV_BANDS, 5); break; } l_open_band(dt_band); l_go(LV_SMITH, 0); break;
+        case LM_SMITH:
+#ifdef HAMSPOT_VNA
+          if (dt_band < 0) hs_band_dest = LV_SMITH;
+#endif
+          if (dt_band < 0) { l_go(LV_BANDS, 5); break; } l_open_band(dt_band); l_go(LV_SMITH, 0); break;
 #endif
         case LM_HF:
 #ifdef HAMSPOT_VNA
-          hs_multi_open(); break;
+          hs_multi_open(0); break;
 #else
           l_hf_open(); break;
 #endif
 #ifdef HAMSPOT_VNA
         case LM_FAV: hs_fav_open(); break;
-        case LM_ADV: l_go(LV_ADVANCED, LM_CHART); break;
+        case LM_ADV: l_go(LV_ADVANCED, HS_SMITH_ITEM); break;
+        case LM_HOME: l_go(LV_MENU, LM_ADV); break;
+        case LM_DUAL: hs_multi_open(2); break;
+        case LM_CUSTOM: l_kp_open(2); hs_custom_launcher = true; break;
+        case LM_HF_OVERVIEW: hs_hf_launcher = true; l_hf_open(); break;
 #endif
         case LM_CABLE: L.saved_coax = L_CFG_COAX; L.cab_done = 0; l_go(LV_CABLE, 0); break;
         case LM_COAX:  L.cx_step = 0; L.cx_err = 0; if (!L.cx_lstep) L.cx_lstep = 1; l_go(LV_COAX, 0); break;
         case LM_CAL:   l_go(LV_CAL_SETUP, 0); break;
-        case LM_SET:   l_go(LV_SETTINGS, 0); break;
+        case LM_SET:
+#ifdef HAMSPOT_VNA
+          hs_settings_advanced = L.view == LV_ADVANCED;
+#endif
+          l_go(LV_SETTINGS, 0); break;
         case LM_GEN:   config._band_mode = (config._band_mode + 1) % 3; si5351_set_band_mode(config._band_mode); config_save(); L.dirty = true; break;
         case LM_ROT:   L_CFG_FLAGS ^= L_FLAG_ROT_ALT; config_save(); l_rotate(); L.dirty = true; break;
         case LM_JOG:   L_CFG_FLAGS ^= L_FLAG_JOG_REV; config_save(); L.dirty = true; break;
@@ -1643,7 +1733,13 @@ static void l_select(void) {
 #endif
     case LV_BANDS:
       if (L.sel == DT_BAND_CUSTOM && !dt_custom_hi) { l_kp_open(2); break; }   // nothing typed yet: type it
-      l_open_band(L.sel); l_go(LV_CHECK, 0); break;
+      l_open_band(L.sel);
+#ifdef HAMSPOT_VNA
+      { uint8_t dest = hs_band_dest ? hs_band_dest : LV_CHECK; hs_band_dest = 0; l_go(dest, 0); }
+#else
+      l_go(LV_CHECK, 0);
+#endif
+      break;
     case LV_CAL_SETUP:
       if (L.sel == L_CAL_PRESETS && !dt_custom_hi) { l_kp_open(2); break; }
       l_cal_begin(L.sel); break;
@@ -1676,6 +1772,7 @@ static void l_move(int dir) {
   switch (L.view) {
 #ifdef HAMSPOT_VNA
     case LV_FAV: hs_fav_move(dir); break;
+    case LV_MULTI: hs_multi_mode((hs_scan.mode + dir + 3) % 3); break;
 #endif
     case LV_CHECK: {  // Match the H4: jog adjusts TARGET, touch keys select bands.
       if (dt_band < 0 || frequency1 <= frequency0) break;
@@ -1741,7 +1838,7 @@ static void l_key(int k) {
       if (k == 2) l_tune_open();
       if (k == 3) {
         if (!l_cal_ok()) l_go(LV_CAL_SETUP, 0);
-        else l_go(LV_CHART, 0);
+        else { hs_chart_launcher = false; l_go(LV_CHART, 0); }
       }
       break;
     case LV_CHART: case LV_SMITH:
@@ -1822,7 +1919,6 @@ static void l_touch(int x, int y) {
   if (L.view == LV_MENU || L.view == LV_ADVANCED) {
     int item = hs_launcher_hit(x, y);
     if (item >= 0) { L.sel = item; l_select(); }
-    else if (L.view == LV_ADVANCED && y >= 200) l_go(LV_MENU, LM_ADV);
     return;
   }
 #endif
@@ -1831,16 +1927,29 @@ static void l_touch(int x, int y) {
 #ifdef HAMSPOT_VNA
   if (l_landscape()) {
     if (L.view == LV_MULTI || L.view == LV_FAV) {
-      int col = x / 80, row = (y - 24) / 40;
-      if (y >= 24 && y < 184 && x % 80 >= 2 && x % 80 < 78) {
-        int b = hs_tile_band(row * 4 + col, L.view == LV_FAV ? !hs_edit_fav : hs_scan.only_fav);
+      bool multi = L.view == LV_MULTI;
+      if (multi && y >= HS_SCOPE_Y && y < HS_SCOPE_Y + HS_SCOPE_H) {
+        int m = x / 106;
+        if (m < 3 && x % 106 >= 2 && x % 106 < 104) hs_multi_mode(m);
+        return;
+      }
+      int top = multi ? HS_SCAN_GRID_Y : 24, rh = multi ? HS_SCAN_GRID_RH : 40;
+      int col = x / 80, row = (y - top) / rh;
+      bool dual = multi && hs_scan.mode == 2;
+      if (dual) { col = x / 160; row = 0; }
+      if (dual ? (y >= top && y < top + 135 && x % 160 >= 4 && x % 160 < 156) :
+                 (y >= top && y < top + 4 * rh && (y - top) % rh < rh - 3 && x % 80 >= 2 && x % 80 < 78)) {
+        int b = hs_tile_band(row * 4 + col, L.view == LV_FAV ? !hs_edit_fav : hs_scan.mode);
         if (b < 0) return;
         if (L.view == LV_FAV) hs_fav_select(b);
-        else if (!hs_scan.running && (!hs_scan.only_fav || hs_favs & (1u << b))) {
+        else if (!hs_scan.running) {
           l_open_band(b); l_go(LV_CHECK, 0);
         }
       }
       return;
+    }
+    if (L.view == LV_BANDS && y >= 179 && y < 199 && x >= 110 && x < 210) {
+      l_kp_open(2); return;
     }
     if (n) {
       int selected = hs_grid_hit(x, y, n);
@@ -2011,6 +2120,9 @@ bool dt_ui_draw(uint16_t redraw) {
 
 void dt_ui_enter(void) {
   L.active = true;
+#ifdef HAMSPOT_VNA
+  hs_band_dest = 0; hs_settings_advanced = hs_chart_launcher = hs_hf_launcher = hs_custom_launcher = false;
+#endif
   l_rotate();
   l_go(LV_MENU, LM_CHECK);
 }

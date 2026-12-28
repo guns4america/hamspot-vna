@@ -810,7 +810,19 @@ int dt_select_band(int b) {
   int slot = dt_find_cal_slot(start, stop);
   if (slot < 0) slot = dt_find_cal_slot(lo, hi);
   DT_LOG("band %d slot %d", b, slot);
+#ifdef HAMSPOT_VNA
+  if (slot >= 0) {
+    if (load_properties(slot) != 0) cal_status &= ~CALSTAT_APPLY;
+    else {
+      // A calibration covering only the band is valid for the band, not for
+      // extrapolated margins. Keep the entire displayed sweep within coverage.
+      if (start < cal_frequency0) start = cal_frequency0;
+      if (stop > cal_frequency1) stop = cal_frequency1;
+    }
+  }
+#else
   if (slot >= 0) load_properties(slot);
+#endif
   else cal_status &= ~CALSTAT_APPLY;                 // a calibration for another range would be wrong here: show NO CAL
   set_sweep_frequency(ST_START, start);
   set_sweep_frequency(ST_STOP,  stop);

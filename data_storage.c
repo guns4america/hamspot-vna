@@ -53,23 +53,52 @@ static uint32_t checksum(const void *start, size_t len) {
   return value;
 }
 
+#ifdef HAMSPOT_VNA
+// Extend the existing config page, without changing the stock config_t format
+// or any calibration slot addresses. A magic + complemented mask validates
+// the optional record; old firmware simply ignores it.
+#define HS_FAV_DEFAULT 0x2828u
+#define HS_FAV_MAGIC 0x48534631u
+uint16_t hs_favs = HS_FAV_DEFAULT;
+typedef struct {
+  config_t base;
+  uint32_t magic, mask;
+} hs_saved_config_t;
+_Static_assert(sizeof(hs_saved_config_t) <= SAVE_CONFIG_SIZE, "HamSpot settings fit config page");
+#endif
+
 int config_save(void) {
   // Apply magic word and calculate checksum
   config.magic = CONFIG_MAGIC;
   config.checksum = checksum(&config, sizeof config - sizeof config.checksum);
 
   // write to flash
+#ifdef HAMSPOT_VNA
+  hs_saved_config_t record = {config, HS_FAV_MAGIC, (uint32_t)hs_favs | ((uint32_t)(uint16_t)~hs_favs << 16)};
+  flash_program_half_word_buffer((uint16_t*)SAVE_CONFIG_ADDR, (uint16_t*)&record, sizeof record);
+  return memcmp((const void*)SAVE_CONFIG_ADDR, &record, sizeof record) != 0;
+#else
   flash_program_half_word_buffer((uint16_t*)SAVE_CONFIG_ADDR, (uint16_t*)&config, sizeof(config_t));
+#endif
   return 0;
 }
 
 int config_recall(void) {
   const config_t *src = (const config_t*)SAVE_CONFIG_ADDR;
 
+#ifdef HAMSPOT_VNA
+  hs_favs = HS_FAV_DEFAULT;
+#endif
   if (src->magic != CONFIG_MAGIC || checksum(src, sizeof *src - sizeof src->checksum) != src->checksum)
     return -1;
   // duplicated saved data onto sram to be able to modify marker/trace
   memcpy(&config, src, sizeof(config_t));
+#ifdef HAMSPOT_VNA
+  const hs_saved_config_t *record = (const hs_saved_config_t*)src;
+  uint32_t mask = record->mask;
+  if (record->magic == HS_FAV_MAGIC && (uint16_t)(mask ^ (mask >> 16)) == 0xffff)
+    hs_favs = (uint16_t)mask;
+#endif
   return 0;
 }
 
