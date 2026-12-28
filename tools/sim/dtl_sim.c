@@ -127,7 +127,11 @@ static uint16_t last_button, operation_requested;
 static systime_t sim_now = 1000;
 static uint16_t spi_buffer[SPI_BUFFER_SIZE];
 static uint32_t scratch[8020 / 4];
+#ifdef HAMSPOT_VNA
+static uint8_t fb[320][320][3];   // largest horizontal stride; orientation changes with the view
+#else
 static uint8_t fb[320][240][3];   // portrait, as the panel shows it after rotation
+#endif
 
 static systime_t chVTGetSystemTimeX(void) { return sim_now; }
 static void chThdSleepMilliseconds(int ms) { sim_now += ms; }
@@ -360,7 +364,12 @@ static pixel_t foreground_color, background_color;
 #define FONT_GET_WIDTH(ch)  (8-(x6x10_bits[(ch-FONT_START_CHAR)*FONT_GET_HEIGHT]&0x7))
 static int lite_overflow;
 static void px(int x, int y, pixel_t c) {
+  #ifdef HAMSPOT_VNA
+  int w = rotation & 1 ? LCD_HEIGHT : LCD_WIDTH, h = rotation & 1 ? LCD_WIDTH : LCD_HEIGHT;
+  if (x < 0 || y < 0 || x >= w || y >= h) { lite_overflow++; return; }
+#else
   if (x < 0 || y < 0 || x >= LCD_HEIGHT || y >= LCD_WIDTH) { lite_overflow++; return; }
+#endif
   uint16_t v = (uint16_t)((c >> 8) | (c << 8));
   fb[y][x][0] = ((v >> 11) & 31) * 255 / 31; fb[y][x][1] = ((v >> 5) & 63) * 255 / 63; fb[y][x][2] = (v & 31) * 255 / 31;
 }
@@ -450,8 +459,21 @@ static void sim_cmd_version(void) { HOST_CMD(10, (void)0); }
 static void sim_port_close(void) { if (dtl_host_pause) dtl_host_gone = true; }
 #define PAUSED() (!(sweep_mode & SWEEP_ENABLE))
 static void shot(const char *name) {
-  char path[256]; snprintf(path, sizeof path, "out_lite/%02d_%s.ppm", ++shot_n, name);
-  FILE *f = fopen(path, "wb"); fprintf(f, "P6 240 320 255\n"); fwrite(fb, 1, sizeof fb, f); fclose(f);
+  char path[256];
+#ifdef HAMSPOT_VNA
+  snprintf(path, sizeof path, "out_hamspot/%02d_%s.ppm", ++shot_n, name);
+#else
+  snprintf(path, sizeof path, "out_lite/%02d_%s.ppm", ++shot_n, name);
+#endif
+  FILE *f = fopen(path, "wb");
+#ifdef HAMSPOT_VNA
+  int w = rotation & 1 ? LCD_HEIGHT : LCD_WIDTH, h = rotation & 1 ? LCD_WIDTH : LCD_HEIGHT;
+  fprintf(f, "P6 %d %d 255\n", w, h);
+  for (int y = 0; y < h; y++) fwrite(fb[y], 3, w, f);
+#else
+  fprintf(f, "P6 240 320 255\n"); fwrite(fb, 1, sizeof fb, f);
+#endif
+  fclose(f);
   { char gn[64]; snprintf(gn, sizeof gn, "%02d_%s", shot_n, name); golden_add(gn, fb, sizeof fb); }
 }
 static void expect(const char *what, int ok) { printf("  %s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) fails++; }
@@ -460,15 +482,28 @@ static void push(void)      { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_B
 static void long_push(void) { q_btn = EVT_BUTTON_SINGLE_CLICK; q_release = EVT_BUTTON_DOWN_LONG; act(); }
 static void jog(int d)      { q_btn = d > 0 ? EVT_UP : EVT_DOWN; act(); }
 static void jog_hold(int d, int ms) { hold_mask = d > 0 ? BUTTON_UP : BUTTON_DOWN; hold_until = sim_now + ms; jog(d); hold_until = 0; }
-static void tap(int x, int y) { q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; /* portrait -> landscape panel */ q_touch_phase = 1; operation_requested |= OP_TOUCH; dt_ui_input(); loop_once(); }
+static void tap(int x, int y) {
+#ifdef HAMSPOT_VNA
+  if (rotation == 0) { q_touch_x = x; q_touch_y = y; }
+  else if (rotation == 2) { q_touch_x = LCD_WIDTH - 1 - x; q_touch_y = LCD_HEIGHT - 1 - y; }
+  else if (rotation == 1) { q_touch_x = LCD_WIDTH - 1 - y; q_touch_y = x; }
+  else
+#endif
+  { q_touch_x = y; q_touch_y = LCD_HEIGHT - 1 - x; } /* portrait -> landscape panel */
+  q_touch_phase = 1; operation_requested |= OP_TOUCH; dt_ui_input(); loop_once();
+}
 // Press the soft key with this label (by name, so a test still presses the same key when the layout changes)
 static void keyl(const char *label) {
   if (L.dirty || L.live) l_render();               // as the unit would have drawn it by now
-  for (int i = 0; i < 4; i++) if (sim_keys[i] && !strcmp(sim_keys[i], label)) { tap(((i + 3) & 3) * 60 + 30, 300); return; }   // the way out is drawn at the right
+  for (int i = 0; i < 4; i++) if (sim_keys[i] && !strcmp(sim_keys[i], label)) { tap(((i + 3) & 3) * (L_W / 4) + L_W / 8, L_KEYS_Y + 20); return; }   // the way out is drawn at the right
   printf("  FAIL no key \"%s\" on view %d\n", label, L.view); fails++;
 }
 #define SX(e) ((e) - LM_GEN)   // a Settings entry's row in the Settings list
+#ifdef HAMSPOT_VNA
+static uint8_t fb_live[320][320][3];
+#else
 static uint8_t fb_live[320][240][3];
+#endif
 // A sweep redraws in place: no large clear, and the result must be exactly what
 // a full redraw draws (nothing of the old values left behind)
 static void live_check(const char *name) {
@@ -510,6 +545,166 @@ static void text_cost(const char *str, int size) {
   expect(m, l_decoded <= area + 16 * n * strips && (strips < 2 || l_decoded < old));
 }
 
+#ifdef HAMSPOT_VNA
+int main(int argc, char **argv) {
+  (void)argc; (void)argv;
+  printf("HamSpot VNA landscape simulator\n");
+  dt_ui_start(); loop_once();
+  expect("startup: landscape menu", L.view == LV_MENU && rotation == 0);
+  screen("menu");
+  expect("no saved calibration ranges on first startup", hs_cal_count() == 0);
+  tap(298, 14); expect("gear opens settings", L.view == LV_SETTINGS);
+  keyl("MENU"); expect("settings returns home", L.view == LV_MENU);
+  tap(160, 219); expect("advanced tools button opens secondary menu", L.view == LV_ADVANCED);
+  screen("advanced"); tap(160, 219); expect("advanced home button", L.view == LV_MENU);
+  tap(52, 75); // SWR icon
+  expect("Antenna Check opens band grid", L.view == LV_BANDS && rotation == 0);
+  screen("bands");
+  tap(280, 42); // 40m
+  expect("touch selects 40m with no calibration", L.view == LV_CHECK && dt_band == 3 && !l_cal_ok());
+  screen("uncalibrated");
+  keyl("CAL"); expect("CAL opens calibration list", L.view == LV_CAL_SETUP);
+  screen("cal_setup");
+  tap(80, 37); expect("HF calibration starts in landscape", L.view == LV_CAL_STEP && L.cal_step == 0 && rotation == 0);
+  screen("cal_open");
+  attached = PART_OPEN; keyl("MEASURE");
+  attached = PART_LOAD; keyl("MEASURE");
+  expect("wrong part warning preserved", L.cal_warn == 3 && L.cal_step == 1); screen("cal_warning");
+  attached = PART_SHORT; keyl("MEASURE");
+  attached = PART_LOAD; keyl("MEASURE");
+  expect("calibration saved and verified in original slot", L.view == LV_CAL_DONE && !L.cal_bad && slot_used[0]);
+  screen("cal_done");
+  expect("saved calibration range recognized", hs_cal_count() == 1 && hs_cal_saved(0) && !hs_cal_saved(1));
+  attached = PART_ANTENNA; res[0].fr = 7.155e6; res[0].rr = 55; res[0].q = 12;
+  keyl("CHECK"); loop_once();
+  expect("calibrated 40m dashboard with measured sweep", L.view == LV_CHECK && l_cal_ok() && L.have && L.res.swr < 1.5 && rotation == 0);
+  expect("correct resonance", abs((int)L.res.f_dip - 7155000) < 10000);
+  screen("check");
+  float band_min = 0;
+  freq_t band_at = 0;
+  expect("in-band dip matches sweep minimum", hs_band_min(&band_min, &band_at) &&
+      fabsf(band_min - L.res.swr) < 0.001f && band_at >= dt_band_lo(dt_band) && band_at <= dt_band_hi(dt_band));
+  res[0].fr = 7.13e6; live_check("landscape SWR dashboard");
+  res[0].fr = 6.9e6; loop_once();
+  expect("out-of-band dip is not reported as in-band minimum", hs_band_min(&band_min, &band_at) &&
+      L.res.f_dip < dt_band_lo(dt_band) && band_at >= dt_band_lo(dt_band) &&
+      band_at <= dt_band_hi(dt_band) && band_min > L.res.swr);
+  screen("band_min_outside");
+  res[0].fr = 6.6e6; loop_once();
+  expect("low sweep edge identified", !strcmp(hs_sweep_edge(L.res.flags), "LOW EDGE") && L.res.f_dip == frequency0);
+  screen("low_edge");
+  freq_t normal_lo = frequency0, normal_hi = frequency1;
+  tap(55, 192); loop_once();
+  expect("wider sweep locates dip within calibration", hs_wide && frequency0 < normal_lo &&
+      frequency1 == normal_hi && L.have && !(L.res.flags & 3) &&
+      frequency0 >= cal_frequency0 && frequency1 <= cal_frequency1);
+  screen("wider_sweep");
+  tap(55, 192); loop_once();
+  expect("tap normal restores original sweep", !hs_wide && frequency0 == normal_lo && frequency1 == normal_hi);
+  res[0].fr = 7.65e6; loop_once();
+  expect("high sweep edge identified", !strcmp(hs_sweep_edge(L.res.flags), "HIGH EDGE") && L.res.f_dip == frequency1);
+  screen("high_edge");
+  attached = PART_LOAD; loop_once();
+  expect("flat response not falsely labelled as edge", !strcmp(hs_sweep_edge(L.res.flags), "FLAT"));
+  screen("flat");
+  attached = PART_NOTHING; loop_once(); screen("no_load");
+  attached = PART_ANTENNA;
+  // Every digit, including values which exceeded the old proportional font width.
+  L.dirty = true; l_render();
+  hs_swr_value(64, 41, 124, 1.43f, true, true);
+  hs_swr_value(64, 41, 124, 1.84f, true, true);
+  hs_swr_value(64, 41, 124, 9.99f, true, true);
+  hs_swr_value(64, 41, 124, 9.999f, true, true);
+  expect("fixed-width SWR digits and HIGH transition fit", lite_overflow == 0);
+  L.dirty = true;
+  res[0].fr = 7.155e6; loop_once();
+  tap(HS_GRAPH_X + 30, HS_GRAPH_Y + 30);
+  expect("touch graph selects a target inside the band", dt_target_freq > frequency0 && dt_target_freq < frequency1);
+  tap(50, 112); expect("tap target opens landscape keypad", L.view == LV_KEYPAD && rotation == 0 && L.kp_target == 1);
+  screen("keypad");
+  tap(40, L_KP_Y + 4 * L_KP_ROW_H);
+  expect("touch in keypad bottom margin is ignored", L.view == LV_KEYPAD && !L.kp[0]);
+  keyl("BACK"); expect("keypad back returns dashboard", L.view == LV_CHECK);
+  keyl("CHART"); expect("chart opens landscape", L.view == LV_CHART && rotation == 0); screen("chart");
+  tap(HS_CHART_X + HS_CHART_W - 3, HS_CHART_Y + 10);
+  expect("chart tap moves marker", L.marker > 90);
+  keyl("BACK"); expect("chart back returns dashboard", L.view == LV_CHECK);
+  freq_t saved_lo = frequency0, saved_hi = frequency1;
+  int saved_points = sweep_points;
+  keyl("TUNE"); expect("tune opens landscape", L.view == LV_TUNE && rotation == 0); screen("tune");
+  tap(200, 50); expect("tune frequency keypad opens", L.view == LV_KEYPAD && L.kp_target == 0);
+  keyl("BACK"); keyl("STEP"); keyl("+");
+  expect("tune controls remain accessible", L.view == LV_TUNE); screen("tune_step");
+  keyl("BACK"); expect("tune returns band sweep", L.view == LV_CHECK && frequency0 == saved_lo && frequency1 == saved_hi && sweep_points == saved_points);
+  keyl("BANDS"); keyl("DOWN");
+  expect("second page includes other bands", L.view == LV_BANDS && L.top == 16);
+  screen("bands_other");
+  l_go(LV_BANDS, DT_BAND_CUSTOM); screen("custom");
+  keyl("OPEN"); expect("custom range keypad", L.view == LV_KEYPAD && L.kp_target == 2);
+  screen("custom_keypad"); keyl("BACK");
+  l_go(LV_MENU, LM_SET); loop_once(); push(); expect("settings accessible", L.view == LV_SETTINGS);
+  screen("settings");
+  L.sel = LM_ROT - LM_GEN; push(); expect("landscape flipped", rotation == 2);
+  screen("flipped");
+  tap(80, 37); // first setting with flipped touch coordinates
+  expect("flipped touch selects the generator setting", L.view == LV_SETTINGS && L.sel == LM_GEN - LM_GEN);
+  L.sel = LM_ROT - LM_GEN; push(); expect("flip back", rotation == 0);
+  L.sel = LM_TOUCH - LM_GEN; push(); expect("stock touch calibration still accessible", touch_cal_runs > 0 && rotation == 0);
+  l_go(LV_MENU, LM_CHECK); loop_once(); screen("home_cal_saved");
+  tap(160, 219); tap(80, 103); expect("legacy cable tool remains available in portrait", L.view == LV_CABLE && (rotation & 1)); screen("legacy_cable");
+  long_push(); expect("return to advanced landscape", L.view == LV_ADVANCED && rotation == 0);
+  tap(160, 219); expect("advanced returns home", L.view == LV_MENU);
+#ifdef DT_LITE_SMITH
+  tap(160, 155); expect("Smith chart icon opens landscape", L.view == LV_SMITH && rotation == 0);
+  loop_once(); screen("smith"); long_push();
+#endif
+  l_go(LV_MENU, LM_CHECK); tap(52, 155); expect("favorites icon opens", L.view == LV_FAV);
+  screen("favorites");
+  keyl("EDIT"); tap(40, 44); expect("favorite toggle adds 160m", hs_favs & 1);
+  tap(40, 44); expect("favorite toggle removes 160m", !(hs_favs & 1));
+  screen("favorites_edit"); keyl("DONE"); tap(40, 44);
+  expect("favorite tile opens 40m", L.view == LV_CHECK && dt_band == 3);
+  l_go(LV_MENU, LM_CHECK); tap(160, 75); expect("multi-band icon opens", L.view == LV_MULTI);
+  saved_lo = frequency0; saved_hi = frequency1; saved_points = sweep_points;
+  keyl("SCAN"); expect("multi-band scan starts", hs_scan.running);
+  for (int i = 0; i < 20 && hs_scan.running; i++) loop_once();
+  expect("scan completes and calibrated bands measured", !hs_scan.running && hs_scan.result[3] > 0 && hs_scan.result[3] < HS_OPEN);
+  expect("uncalibrated 2m skipped", hs_scan.result[11] == HS_NOCAL);
+  expect("scan restores previous sweep", frequency0 == saved_lo && frequency1 == saved_hi && sweep_points == saved_points && dt_band == 3);
+  screen("multi_band");
+  keyl("FAVS"); keyl("SCAN");
+  for (int i = 0; i < 20 && hs_scan.running; i++) loop_once();
+  expect("favorites-only scan skips other bands", hs_scan.result[0] == 0 && hs_scan.result[3] > 0 && hs_scan.result[11] == HS_NOCAL);
+  screen("multi_favorites");
+  keyl("ALL"); keyl("SCAN"); keyl("STOP");
+  expect("stop restores prior range", !hs_scan.running && frequency0 == saved_lo && frequency1 == saved_hi);
+  keyl("SCAN");
+  freq_t multi_lo = frequency0, multi_hi = frequency1;
+  sim_cmd_scan(14000000, 14350000, 51);
+  expect("USB scan pauses multi-band and preserves host point count", PAUSED() && frequency0 == multi_lo && frequency1 == multi_hi && sweep_points == 51);
+  sim_port_close(); loop_ms(1000); loop_once();
+  expect("USB disconnect cancels multi-band and restores range", !PAUSED() && !hs_scan.running && frequency0 == saved_lo && frequency1 == saved_hi);
+  keyl("MENU");
+  l_go(LV_MENU, LM_CHECK); push(); loop_once();
+  expect("dashboard before host scan", L.view == LV_CHECK);
+  saved_lo = frequency0; saved_hi = frequency1; saved_points = sweep_points;
+  sim_cmd_scan(14000000, 14350000, 51);
+  expect("host USB scan still pauses screen sweep", PAUSED());
+  sim_port_close(); loop_ms(1000); loop_once();
+  expect("host disconnect restores selected band", !PAUSED() && frequency0 == saved_lo && frequency1 == saved_hi && sweep_points == saved_points);
+  dt_ui_start(); expect("home is default even with a previous calibrated band", L.view == LV_MENU && dt_band == 3);
+  screen("boot_home_cal_saved");
+  tap(298, 14); L.sel = LM_PWR - LM_GEN; push();
+  expect("last band opt-in saved in Lite spare bit", (L_CFG_BAND & L_BAND_PWR_LAST) != 0 && !strcmp(l_menu_value(LM_PWR), "last band"));
+  dt_ui_start(); expect("opt-in boots to last band", L.view == LV_CHECK && dt_band == 3);
+  l_go(LV_MENU, LM_SET); push(); L.sel = LM_PWR - LM_GEN; push();
+  dt_ui_start(); expect("home startup restored", L.view == LV_MENU && dt_band == 3);
+  expect("all characters available in the firmware fonts", l_missing == 0);
+  if (l_missing) printf("missing: %s\n", l_missing_ch);
+  printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
+  return fails != 0;
+}
+#else
 int main(int argc, char **argv) {
   printf("DipStick Lite simulator\n");
   expect("text at the right screen edge returns without drawing",
@@ -1294,3 +1489,4 @@ int main(int argc, char **argv) {
   printf("\n%s: %d failure(s)\n", fails ? "FAILED" : "ALL PASSED", fails);
   return fails != 0;
 }
+#endif

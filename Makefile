@@ -268,6 +268,12 @@ endif
 ifeq ($(SMITH),1)
  UDEFS+= -DDT_LITE_SMITH
 endif
+# HamSpot VNA preview for the 2.8-inch NanoVNA-H only. Upstream builds remain available.
+ifeq ($(TARGET),F072)
+ifeq ($(HAMSPOT),1)
+ UDEFS+= -DHAMSPOT_VNA
+endif
+endif
 #Enable if use RTC and need auto select source LSE or LSI
 UDEFS+= -DVNA_AUTO_SELECT_RTC_SOURCE
 # DipStick debug build (crash screen + dtlog): make TARGET=F303 DT_DEBUG=1

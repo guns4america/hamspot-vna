@@ -530,8 +530,14 @@ void dtl_ui_landscape(bool on);
 void dtl_ui_redraw(void);
 #define UI_LANDSCAPE(on)        dtl_ui_landscape(on)
 #define UI_REDRAW()             dtl_ui_redraw()
+#ifdef HAMSPOT_VNA
+bool dtl_ui_is_landscape(void);
+#define UI_BOX_W                (dtl_ui_is_landscape() ? LCD_WIDTH : LCD_HEIGHT)
+#define UI_BOX_H                (dtl_ui_is_landscape() ? LCD_HEIGHT : LCD_WIDTH)
+#else
 #define UI_BOX_W                LCD_HEIGHT
 #define UI_BOX_H                LCD_WIDTH
+#endif
 #else
 void dt_ui_landscape(bool on);
 void dt_ui_redraw(void);
