@@ -49,6 +49,11 @@ enum { TRC_LOGMAG = 0, TRC_SMITH = 3, TRC_SWR = 6, TRC_R = 9, TRC_X = 10 };
 #define CALSTAT_ED 0x01
 #define CALSTAT_ES 0x20
 #define CALSTAT_ER 0x40
+#define CALSTAT_ET 0x80
+#define CALSTAT_ISOLN 0x10
+#ifdef HAMSPOT_VNA
+static float s21_offset, sim_s21 = 1.0f;
+#endif
 #define REDRAW_PLOT 0x01
 #define REDRAW_ALL  0x02
 #define UI_NORMAL 0
@@ -316,12 +321,23 @@ static void sim_sweep(void) {
     double complex g = (cal_status & CALSTAT_APPLY) ? part_gamma(attached, f) : raw_reading(attached, f);
     if (glitch && sweep_points > 50 && (i == 23 || i == 117)) g = -g;   // one-point spikes, as at a generator mode change
     measured[0][i][0] = creal(g); measured[0][i][1] = cimag(g);
+#ifdef HAMSPOT_VNA
+    measured[1][i][0] = sim_s21; measured[1][i][1] = 0;
+#endif
   }
 }
 static void cal_collect(int type) {
   if (cal_frequency0 != frequency0 || cal_frequency1 != frequency1 || cal_sweep_points != sweep_points) {
     cal_status = 0; cal_frequency0 = frequency0; cal_frequency1 = frequency1; cal_sweep_points = sweep_points;
   }
+#ifdef HAMSPOT_VNA
+  if (type == CAL_ISOLN || type == CAL_THRU) {
+    for (int i = 0; i < sweep_points; i++) { cal_data[type][i][0] = sim_s21; cal_data[type][i][1] = 0; }
+    if (type == CAL_ISOLN) cal_status |= CALSTAT_ISOLN;
+    else cal_status |= CALSTAT_ET;
+    return;
+  }
+#endif
   for (int i = 0; i < sweep_points; i++) {
     double complex g = raw_reading(attached, getFrequency(i));
     cal_data[type][i][0] = creal(g); cal_data[type][i][1] = cimag(g);
@@ -579,7 +595,7 @@ int main(int argc, char **argv) {
   keyl("BACK"); expect("custom cancel returns page 2", L.view == LV_ADVANCED);
   tap(160, 75); expect("chart with no band opens band selection", L.view == LV_BANDS && hs_band_dest == LV_CHART);
   keyl("MENU"); expect("cancel band picker returns page 2", L.view == LV_ADVANCED);
-  tap(160, 219); expect("advanced home button", L.view == LV_MENU);
+  tap(80, 219); expect("advanced home button", L.view == LV_MENU);
   tap(260, 75); expect("dedicated dual icon opens 2m/70cm", L.view == LV_MULTI && hs_scan.mode == 2);
   keyl("MENU"); expect("dual returns home", L.view == LV_MENU);
   tap(52, 75); // SWR icon
@@ -605,6 +621,12 @@ int main(int argc, char **argv) {
   expect("calibrated 40m dashboard with measured sweep", L.view == LV_CHECK && l_cal_ok() && L.have && L.res.swr < 1.5 && rotation == 0);
   expect("correct resonance", abs((int)L.res.f_dip - 7155000) < 10000);
   screen("check");
+  freq_t span_lo = frequency0, span_hi = frequency1;
+  tap(230, 171); expect("span control opens choices", L.view == LV_SPAN);
+  tap(240, 62); loop_once();
+  expect("2x width expands calibrated span", L.view == LV_CHECK && hs_span_mode == 1 && frequency0 < span_lo && frequency1 > span_hi);
+  tap(230, 171); tap(80, 62); loop_once();
+  expect("normal span restored", frequency0 == span_lo && frequency1 == span_hi);
   freq_t initial_lo = frequency0, initial_hi = frequency1;
   tap(55, 192); loop_once();
   expect("Find Dip widens even with an interior minimum", hs_wide && frequency0 < initial_lo && frequency1 > initial_hi);
@@ -696,7 +718,17 @@ int main(int argc, char **argv) {
   loop_once(); screen("smith"); long_push();
   expect("Smith returns advanced", L.view == LV_ADVANCED);
 #endif
-  tap(160, 219); expect("advanced returns home", L.view == LV_MENU);
+  freq_t filt_oldlo = frequency0, filt_oldhi = frequency1;
+  int filt_saves = config_saves;
+  tap(240, 219); expect("filter opens without flash write", L.view == LV_FILTER && hs_filter.stage == 0);
+  screen("filter_setup");
+  sim_s21 = 0; keyl("ISOLATE"); expect("isolation step", hs_filter.stage == 1);
+  keyl("THRU"); expect("weak through rejected", hs_filter.stage == 1 && hs_filter.error);
+  sim_s21 = 1; keyl("THRU"); expect("through calibration accepted", hs_filter.stage == 2 && hs_filter_valid());
+  sim_s21 = 0.5f; keyl("MEASURE"); expect("filter shows S21 dB", hs_filter.stage == 3 && L.have && fabsf(hs_filter_db(0) + 6.0206f) < .01f);
+  screen("filter_result"); keyl("BACK");
+  expect("filter restores previous sweep without flash write", L.view == LV_ADVANCED && frequency0 == filt_oldlo && frequency1 == filt_oldhi && config_saves == filt_saves && l_cal_ok());
+  tap(80, 219); expect("advanced returns home", L.view == LV_MENU);
   l_go(LV_MENU, LM_CHECK); tap(52, 155); expect("favorites icon opens", L.view == LV_FAV);
   screen("favorites");
   keyl("EDIT"); tap(40, 44); expect("favorite toggle adds 160m", hs_favs & 1);

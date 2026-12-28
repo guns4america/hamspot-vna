@@ -38,7 +38,7 @@ static const uint32_t hs_icons[12][20] = {
 #endif
 // Page-major launcher: six features, gear, page navigation for touch and jog.
 static const uint8_t hs_home_items[] = {LM_CHECK, LM_HF, LM_DUAL, LM_FAV, LM_TUNE, LM_CAL, LM_SET, LM_ADV};
-static const uint8_t hs_advanced_items[] = {HS_SMITH_ITEM, LM_CHART, LM_CUSTOM, LM_CABLE, LM_COAX, LM_HF_OVERVIEW, LM_SET, LM_HOME};
+static const uint8_t hs_advanced_items[] = {HS_SMITH_ITEM, LM_CHART, LM_CUSTOM, LM_CABLE, LM_COAX, LM_HF_OVERVIEW, LM_SET, LM_HOME, LM_FILTER};
 static const char *const hs_home_labels[] = {"SWR", "All Bands", "2m/70cm", "Favorites", "Tune", "Calibrate"};
 static const char *const hs_advanced_labels[] = {HS_SMITH_LABEL, "SWR\nChart", "Custom", "Cable\nCheck", "Coax Test", "HF\nOverview"};
 static const uint8_t hs_icon_ids[] = {0,1,7,3,2,5,4,8,9,10,11,1};
@@ -68,7 +68,7 @@ static void hs_icon(int x, int y, int icon, int scale, pixel_t color) {
 }
 static void hs_launcher_move(int dir) {
   const uint8_t *items = L.view == LV_MENU ? hs_home_items : hs_advanced_items;
-  int n = 8, i = 0;
+  int n = L.view == LV_ADVANCED ? 9 : 8, i = 0;
   while (i < n && items[i] != L.sel) i++;
   if (i >= n) i = dir > 0 ? n - 1 : 0;
   L.sel = items[(i + dir + n) % n];
@@ -78,7 +78,7 @@ static int hs_launcher_hit(int x, int y) {
   bool advanced = L.view == LV_ADVANCED;
   const uint8_t *items = advanced ? hs_advanced_items : hs_home_items;
   if (y < 30 && x >= 278) return LM_SET;
-  if (y >= 200 && x >= 4 && x < 316) return advanced ? LM_HOME : LM_ADV;
+  if (y >= 200 && x >= 4 && x < 316) return advanced ? (x < 160 ? LM_HOME : LM_FILTER) : LM_ADV;
   if (y < 32 || y >= 195 || x < 4 || x >= 316) return -1;
   int col = (x - 4) / 106, row = (y - 32) / 83;
   if (col > 2 || row > 1 || (x - 4) % 106 >= 100 || (y - 32) % 83 >= 80) return -1;
@@ -133,8 +133,13 @@ static void hs_launcher(void) {
     }
   }
   bool nav = L.sel == (advanced ? LM_HOME : LM_ADV);
-  l_fill(4, 201, 312, 35, nav ? C_ACCENT : C_KEY);
-  l_text(160, 210, 1, 2, nav ? C_BG : C_TEXT, nav ? C_ACCENT : C_KEY, advanced ? "< Home" : "More tools >");
+  l_fill(4, 201, advanced ? 152 : 312, 35, nav ? C_ACCENT : C_KEY);
+  l_text(advanced ? 80 : 160, 210, 1, 2, nav ? C_BG : C_TEXT, nav ? C_ACCENT : C_KEY, advanced ? "< Home" : "More tools >");
+  if (advanced) {
+    bool sel = L.sel == LM_FILTER;
+    l_fill(164, 201, 152, 35, sel ? C_ACCENT : C_KEY);
+    l_text(240, 210, 1, 2, sel ? C_BG : C_TEXT, sel ? C_ACCENT : C_KEY, "Filter S21");
+  }
   const char *keys[4] = {NULL,NULL,NULL,NULL}; L_KEYS_HOOK(keys); (void)keys;
 }
 static int hs_grid_cols(void) { return L.view == LV_BANDS ? 4 : 2; }
@@ -272,13 +277,47 @@ static void hs_wide_expand(void) {
   L.have = false; L.dirty = true;
 }
 
+static const char *const hs_span_names[] = {"Normal", "2x", "5x", "Wide"};
+static void hs_span_apply(int mode) {
+  freq_t t = dt_target_freq;
+  if (dt_band >= 0) dt_select_band(dt_band);
+  hs_wide = hs_wide_steps = 0;
+  hs_span_mode = 0;
+  if (mode && l_cal_ok()) {
+    freq_t lo = frequency0, hi = frequency1;
+    freq_t floor = cal_frequency0 > FREQUENCY_MIN ? cal_frequency0 : FREQUENCY_MIN;
+    freq_t ceil = cal_frequency1 < FREQUENCY_MAX ? cal_frequency1 : FREQUENCY_MAX;
+    freq_t extra = (hi - lo) / 2;
+    if (mode == 2) extra *= 4;
+    if (mode == 3 || extra >= lo - floor) lo = floor; else lo -= extra;
+    if (mode == 3 || extra >= ceil - hi) hi = ceil; else hi += extra;
+    set_sweep_frequency(ST_START, lo); set_sweep_frequency(ST_STOP, hi);
+    hs_span_mode = mode;
+  }
+  if (t >= frequency0 && t <= frequency1) dt_target_freq = t;
+  L.have = false; l_go(LV_CHECK, 0);
+}
+static void hs_span_screen(void) {
+  l_title("SWEEP WIDTH", NULL);
+  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  for (int i = 0; i < 4; i++) {
+    int x = 4 + (i % 2) * 160, y = 30 + (i / 2) * 72;
+    pixel_t bg = i == L.sel ? C_ACCENT : C_KEY;
+    l_fill(x, y, 152, 66, bg);
+    l_text(x + 76, y + 20, 1, 2, i == L.sel ? C_BG : C_TEXT, bg, hs_span_names[i]);
+  }
+  l_text(160, 181, 1, 1, l_cal_ok() ? C_MUTED : C_WARN, C_BG,
+    l_cal_ok() ? "Limited to calibrated range" : "Calibrate to widen sweep");
+  l_keys("BACK", NULL, NULL, NULL);
+}
+
 static void hs_wide_toggle(void) {
   if (dt_band < 0) return;
   if (hs_wide) {
     freq_t t = dt_target_freq;
     dt_select_band(dt_band);
     if (t >= frequency0 && t <= frequency1) dt_target_freq = t;
-    hs_wide = hs_wide_steps = 0;
+    hs_wide = hs_wide_steps = hs_span_mode = 0;
     L.have = false; L.dirty = true;
   } else if (L.have && l_cal_ok() && (L.res.flags & 0x80) && !(L.res.flags & 0x60)) {
     hs_wide = 1; hs_wide_steps = 0;
@@ -541,7 +580,8 @@ static void hs_check(void) {
     l_text(HS_GRAPH_X, 166, 0, 1, C_MUTED, C_BG, b);
     plot_printf(b, sizeof b, "%.3f", ARG_F((float)frequency1 / 1e6f));
     l_text(312, 166, 2, 1, C_MUTED, C_BG, b);
-    l_text(227, 166, 1, 1, C_MUTED, C_BG, "MHz");
+    plot_printf(b, sizeof b, "SPAN %s", hs_span_mode ? hs_span_names[hs_span_mode] : "1x");
+    l_text(227, 166, 1, 1, C_ACCENT, C_BG, b);
   }
   if (ok && L.res.swr < 10.0f) plot_printf(b, sizeof b, "SWEEP MIN %.2f", ARG_F(L.res.swr));
   else strcpy(b, ok ? "SWEEP MIN HIGH" : "SWEEP MIN -");
@@ -630,6 +670,111 @@ static void hs_chart(void) {
   l_keys("BACK", "BAND-", "BAND+", "BANDS");
 }
 
+// S21 session: reuse native calibration/sweep buffers. Never save into S11 slots.
+static struct {
+  freq_t lo, hi, oldlo, oldhi;
+  uint16_t points;
+  int8_t slot;
+  uint8_t stage;
+  bool error;
+  float offset;
+} hs_filter;
+static void hs_filter_range(freq_t lo, freq_t hi) {
+  hs_filter.lo = lo; hs_filter.hi = hi;
+  hs_filter.stage = 0; hs_filter.error = false;
+  cal_status = 0; L.have = false;
+  set_sweep_points(SWEEP_POINTS_MAX);
+  set_sweep_frequency(ST_START, lo); set_sweep_frequency(ST_STOP, hi);
+  set_trace_type(0, TRC_LOGMAG, 1);
+  plot_set_measure_mode(MEASURE_NONE);
+  s21_offset = 0;
+  l_go(LV_FILTER, 0);
+}
+static void hs_filter_open(void) {
+  hs_filter.oldlo = frequency0; hs_filter.oldhi = frequency1;
+  hs_filter.points = sweep_points; hs_filter.offset = s21_offset;
+  hs_filter.slot = l_cal_ok() ? dt_cal_slot_for(frequency0, frequency1) : -1;
+  freq_t lo = dt_band >= 0 ? dt_band_lo(dt_band) : 1000000;
+  freq_t hi = dt_band >= 0 ? dt_band_hi(dt_band) : 30000000;
+  hs_filter_range(lo, hi);
+}
+static void hs_filter_leave(void) {
+  cal_status = 0;
+  if (hs_filter.slot >= 0) load_properties(hs_filter.slot);
+  set_sweep_points(hs_filter.points);
+  set_sweep_frequency(ST_START, hs_filter.oldlo); set_sweep_frequency(ST_STOP, hs_filter.oldhi);
+  s21_offset = hs_filter.offset;
+  dt_enter(); L.have = false;
+  l_go(LV_ADVANCED, LM_FILTER);
+}
+static bool hs_filter_valid(void) {
+  return l_cal_ok() && (cal_status & (CALSTAT_ET | CALSTAT_ISOLN)) == (CALSTAT_ET | CALSTAT_ISOLN) &&
+    frequency0 == hs_filter.lo && frequency1 == hs_filter.hi && sweep_points == SWEEP_POINTS_MAX;
+}
+static void hs_filter_action(void) {
+  if (hs_filter.stage == 3) { hs_filter_range(hs_filter.lo, hs_filter.hi); return; }
+  l_busy();
+  if (hs_filter.stage == 0) {
+    cal_status = 0;
+    cal_collect(CAL_ISOLN);
+    hs_filter.stage = 1; hs_filter.error = false;
+  } else if (hs_filter.stage == 1) {
+    cal_collect(CAL_THRU);
+    for (int i = 0; i < sweep_points; i++) {
+      float r = cal_data[CAL_THRU][i][0] - cal_data[CAL_ISOLN][i][0];
+      float x = cal_data[CAL_THRU][i][1] - cal_data[CAL_ISOLN][i][1];
+      if (!(r*r + x*x > 1e-8f)) { hs_filter.error = true; L.dirty = true; return; }
+    }
+    cal_done(); hs_filter.stage = 2; hs_filter.error = false;
+  } else if (hs_filter_valid()) {
+    hs_filter.stage = 3; L.marker = sweep_points / 2; L.have = false;
+    dt_sweep_now(hs_filter.lo, hs_filter.hi, SWEEP_POINTS_MAX);
+    L.have = true;
+  } else hs_filter.stage = 0;
+  L.dirty = true;
+}
+static float hs_filter_db(int i) {
+  float r = measured[1][i][0], x = measured[1][i][1], p = r*r+x*x;
+  return p > 1e-12f ? vna_log10f_x_10(p) : -120.0f;
+}
+static void hs_filter_screen(void) {
+  char b[40];
+  l_title("FILTER S21", NULL);
+  l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
+  if (hs_filter.stage < 3) {
+    plot_printf(b, sizeof b, "%.3f - %.3f MHz", ARG_F((float)hs_filter.lo / 1e6f), ARG_F((float)hs_filter.hi / 1e6f));
+    l_text(160, 26, 1, 2, C_ACCENT, C_BG, b);
+    l_text(160, 58, 1, 2, hs_filter.stage == 2 ? C_GOOD : C_WARN, C_BG,
+      hs_filter.stage == 2 ? "CAL OK - RAM ONLY" : "S21 CAL NEEDED");
+    l_lines(8, 90, 2, C_TEXT, 25, hs_filter.stage == 0 ? "1. Disconnect ports" :
+      hs_filter.stage == 1 ? "2. Connect thru cable" : "3. Connect filter");
+    l_text(8, 155, 0, 1, hs_filter.error ? C_BAD : C_MUTED, C_BG,
+      hs_filter.error ? "Weak thru; check cable." : "Antenna cal unchanged.");
+    l_keys("BACK", "RANGE", NULL, hs_filter.stage == 0 ? "ISOLATE" : hs_filter.stage == 1 ? "THRU" : "MEASURE");
+    return;
+  }
+  int n = sweep_points;
+  if (L.marker < 0) L.marker = 0;
+  if (L.marker >= n) L.marker = n - 1;
+  bool have = L.have && hs_filter_valid();
+  l_text(8, 22, 0, 1, C_GOOD, C_BG, "CAL OK (RAM)");
+  if (have) {
+    plot_printf(b, sizeof b, "%.2f dB", ARG_F(hs_filter_db(L.marker)));
+    l_text(312, 22, 2, 2, C_TEXT, C_BG, b);
+    l_fmt_mhz(b, sizeof b, getFrequency(L.marker)); l_text(8, 38, 0, 1, C_TEXT, C_BG, b);
+  }
+  static const int16_t grid[] = {62, 89, 116, 143, 170};
+  static const pixel_t colors[] = {C_LINE, C_LINE, C_LINE, C_LINE, C_LINE};
+  for (int k = 0; k < 5; k++) {
+    plot_printf(b, sizeof b, "%d", -k * 20);
+    l_text(21, grid[k] - 5, 2, 1, C_MUTED, C_BG, b);
+  }
+  if (have) l_curve(24, 61, 288, 111, 5.0f, grid, colors, 5, 24 + L.marker * 286 / (n - 1));
+  plot_printf(b, sizeof b, "%.3f", ARG_F((float)hs_filter.lo / 1e6f)); l_text(24, 181, 0, 1, C_TEXT, C_BG, b);
+  plot_printf(b, sizeof b, "%.3f", ARG_F((float)hs_filter.hi / 1e6f)); l_text(312, 181, 2, 1, C_TEXT, C_BG, b);
+  l_keys("BACK", "RANGE", NULL, "RECAL");
+}
+
 static void hs_cal_step(void) {
   char b[36];
   l_title("CALIBRATE", l_cal_label(L.cal_range));
@@ -672,6 +817,8 @@ static bool hs_render(void) {
     case LV_MULTI: hs_multi_grid(false); return true;
     case LV_FAV: hs_multi_grid(true); return true;
     case LV_CHECK: hs_check(); return true;
+    case LV_SPAN: hs_span_screen(); return true;
+    case LV_FILTER: hs_filter_screen(); return true;
     case LV_TUNE: hs_tune(); return true;
     case LV_CHART: hs_chart(); return true;
     case LV_CAL_STEP: hs_cal_step(); return true;
@@ -679,7 +826,7 @@ static bool hs_render(void) {
       l_title("ABOUT", NULL);
       l_fill(0, L_BAR_H, L_W, L_KEYS_Y - L_BAR_H, C_BG);
       l_text(8, 30, 0, 2, C_ACCENT, C_BG, "HamSpot VNA");
-      l_text(8, 57, 0, 1, C_TEXT, C_BG, "0.6.1 preview / DipStick Lite 0.18");
+      l_text(8, 57, 0, 1, C_TEXT, C_BG, "0.7 preview / DipStick Lite 0.18");
       l_lines(8, 82, 1, C_MUTED, 14, "Based on DipStick by Dude Tested and Friends.\nNanoVNA-D by DiSlord; original NanoVNA by edy555.\nFree and open source (GPL).\ngithub.com/guns4america/hamspot-vna");
       l_keys("BACK", NULL, NULL, NULL); return true;
     default: return false; // Smith, keypad and calibration done fit with the adjusted dimensions.
